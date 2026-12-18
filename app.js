@@ -715,7 +715,8 @@
     const colH = 46;
     const rowH = 48;
     const footH = 72;
-    const blockGap = 3;
+    const tpGap = 12;
+    const isoGap = 3;
 
     const cols = [
       { key: "tp", label: "TP Number", w: 214 },
@@ -724,7 +725,9 @@
       { key: "inch", label: "inch", w: 90 },
       { key: "spool", label: "Spool", w: 214 }
     ];
-    const W = pad * 2 + cols.reduce((sum, c) => sum + c.w, 0);
+    const tableW = cols.reduce((sum, c) => sum + c.w, 0);
+    const W = pad * 2 + tableW;
+    const right = pad + tableW;
 
     const order = [];
     const byTp = new Map();
@@ -745,7 +748,14 @@
       iso.rows.push(r);
     }
 
-    const bodyH = state.today.length * rowH + Math.max(order.length - 1, 0) * blockGap;
+    let bodyH = 0;
+    order.forEach((group, gi) => {
+      if (gi > 0) bodyH += tpGap;
+      group.isos.forEach((iso, ii) => {
+        if (ii > 0) bodyH += isoGap;
+        bodyH += iso.rows.length * rowH;
+      });
+    });
     const H = headH + colH + bodyH + footH;
 
     const canvas = document.createElement("canvas");
@@ -791,66 +801,87 @@
 
     // body
     let y = headH + colH;
+    const weldX = left[2];
+    const weldW = right - weldX;
+
     order.forEach((group, gi) => {
       if (gi > 0) {
+        ctx.fillStyle = "#FAF6EC";
+        ctx.fillRect(pad, y, tableW, tpGap);
         ctx.fillStyle = "#CFE0D4";
-        ctx.fillRect(0, y, W, blockGap);
-        y += blockGap;
+        ctx.fillRect(pad, y + tpGap / 2 - 1, tableW, 2);
+        y += tpGap;
       }
       const tpTop = y;
 
       group.isos.forEach((iso, ii) => {
+        if (ii > 0) {
+          ctx.fillStyle = "#FAF6EC";
+          ctx.fillRect(left[1], y, right - left[1], isoGap);
+          ctx.fillStyle = "#C7DACC";
+          ctx.fillRect(left[1], y + isoGap / 2 - 1, right - left[1], 2);
+          y += isoGap;
+        }
         const isoTop = y;
+        const tint = ii % 2 === 1 ? "#FAF8F0" : "#FFFFFF";
 
-        iso.rows.forEach((r) => {
-          ctx.fillStyle = "#FFFFFF";
-          ctx.fillRect(0, y, W, rowH);
-          ctx.fillStyle = "#E4DECF";
-          ctx.fillRect(0, y + rowH - 1, W, 1);
+        iso.rows.forEach((r, ri) => {
+          ctx.fillStyle = tint;
+          ctx.fillRect(weldX, y, weldW, rowH);
+          if (ri > 0) {
+            ctx.fillStyle = "#E9E4D6";
+            ctx.fillRect(weldX, y, weldW, 1);
+          }
+          const mid = y + rowH / 2;
 
           ctx.direction = "ltr";
           ctx.textAlign = "left";
           ctx.fillStyle = "#1E6B4F";
           ctx.font = "700 21px Cairo, sans-serif";
-          ctx.fillText(r.weldLabel, left[2] + 12, y + rowH / 2);
+          ctx.fillText(r.weldLabel, left[2] + 12, mid);
 
           ctx.fillStyle = "#33413A";
           ctx.font = "400 20px Cairo, sans-serif";
-          ctx.fillText(inchText(r.inch), left[3] + 12, y + rowH / 2);
-          ctx.fillText(r.from + " + " + r.to, left[4] + 12, y + rowH / 2);
+          ctx.fillText(inchText(r.inch), left[3] + 12, mid);
+          ctx.fillText(r.from + " + " + r.to, left[4] + 12, mid);
 
           y += rowH;
         });
 
-        // the ISO cell, spanning its welds
-        ctx.fillStyle = "#FBFCFA";
+        // the ISO cell: covers exactly its own welds, label on its first row
+        ctx.fillStyle = "#F6FAF7";
         ctx.fillRect(left[1], isoTop, cols[1].w, y - isoTop);
-        ctx.fillStyle = "#EFEAD9";
+        ctx.fillStyle = "#DDE7DF";
         ctx.fillRect(left[1] + cols[1].w - 1, isoTop, 1, y - isoTop);
-        if (ii > 0) {
-          ctx.fillStyle = "#E4DECF";
-          ctx.fillRect(left[1] + cols[1].w, isoTop, W - pad - (left[1] + cols[1].w), 1);
-        }
 
         ctx.direction = "ltr";
         ctx.textAlign = "left";
         ctx.fillStyle = "#1D2A23";
         ctx.font = "600 20px Cairo, sans-serif";
-        ctx.fillText(iso.iso, left[1] + 12, isoTop + (y - isoTop) / 2);
+        ctx.fillText(iso.iso, left[1] + 14, isoTop + rowH / 2);
       });
 
-      // the test pack cell, spanning the whole block
-      ctx.fillStyle = "#F6FAF7";
+      // the test pack cell: spans the whole pack, label on its first row
+      ctx.fillStyle = "#EEF5EF";
       ctx.fillRect(left[0], tpTop, cols[0].w, y - tpTop);
-      ctx.fillStyle = "#E7F0E9";
+      ctx.fillStyle = "#CFE0D4";
       ctx.fillRect(left[0] + cols[0].w - 1, tpTop, 1, y - tpTop);
 
       ctx.direction = "ltr";
       ctx.textAlign = "left";
       ctx.fillStyle = "#1E6B4F";
       ctx.font = "700 21px Cairo, sans-serif";
-      ctx.fillText(tpLabel(group.tp, group.isos[0] && group.isos[0].iso), left[0] + 12, tpTop + (y - tpTop) / 2);
+      ctx.fillText(tpLabel(group.tp, group.isos[0] && group.isos[0].iso), left[0] + 14, tpTop + rowH / 2);
     });
+
+    // light column rules across the weld columns, and the frame
+    const bodyTop = headH + colH;
+    const bodyBot = H - footH;
+    ctx.fillStyle = "#EDE8DA";
+    [3, 4].forEach((i) => ctx.fillRect(left[i], bodyTop, 1, bodyBot - bodyTop));
+    ctx.fillStyle = "#DDE7DF";
+    ctx.fillRect(pad, bodyTop, tableW, 1);
+    ctx.fillRect(pad, bodyBot - 1, tableW, 1);
 
     // footer: the fitter's ID
     const fy = H - footH;

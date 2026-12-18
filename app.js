@@ -705,15 +705,66 @@
   }
 
   function buildCard() {
-    const { n, total } = summaryLines();
+    /* The image follows the copy text exactly: one block per test pack
+       (TP Number line, ISO line, one Fw line per weld), ID last. The width
+       is measured from the longest line so the card stays tight on a phone. */
     const dpr = 2;
-    const W = 900;
-    const padX = 30;
+    const pad = 34;
     const headH = 96;
-    const colH = 48;
-    const rowH = 52;
-    const footH = 66;
-    const H = headH + colH + Math.max(state.today.length, 1) * rowH + footH;
+    const tpLine = 44;
+    const isoLine = 40;
+    const fwLine = 40;
+    const blockGap = 28;
+    const footH = 88;
+
+    const TP_FONT = "700 30px Cairo, sans-serif";
+    const ISO_FONT = "600 25px Cairo, sans-serif";
+    const FW_FONT = "400 25px Cairo, sans-serif";
+
+    const order = [];
+    const byTp = new Map();
+    for (const r of state.today) {
+      const tp = String(r.tp || "").trim() || "—";
+      let group = byTp.get(tp);
+      if (!group) {
+        group = { tp: tp, isos: [], byIso: new Map() };
+        byTp.set(tp, group);
+        order.push(group);
+      }
+      let iso = group.byIso.get(r.iso);
+      if (!iso) {
+        iso = { iso: r.iso, rows: [] };
+        group.byIso.set(r.iso, iso);
+        group.isos.push(iso);
+      }
+      iso.rows.push(r);
+    }
+
+    const measure = document.createElement("canvas").getContext("2d");
+    let widest = 0;
+    for (const g of order) {
+      measure.font = TP_FONT;
+      widest = Math.max(widest, measure.measureText("TP Number: " + tpLabel(g.tp, g.isos[0] && g.isos[0].iso)).width);
+      for (const iso of g.isos) {
+        measure.font = ISO_FONT;
+        widest = Math.max(widest, measure.measureText("Iso : " + iso.iso).width);
+        measure.font = FW_FONT;
+        for (const r of iso.rows) {
+          widest = Math.max(widest, measure.measureText("Fw : " + r.weldLabel + " | " + inchText(r.inch) + " | " + r.from + " + " + r.to).width);
+        }
+      }
+    }
+    measure.font = "700 26px Cairo, sans-serif";
+    widest = Math.max(widest, measure.measureText("ID: " + (welder() || "—")).width);
+    const W = Math.max(560, Math.min(980, Math.ceil(widest) + pad * 2 + 8));
+
+    let bodyH = 0;
+    for (const g of order) {
+      bodyH += tpLine;
+      for (const iso of g.isos) bodyH += isoLine + iso.rows.length * fwLine;
+      bodyH += blockGap;
+    }
+    const H = headH + bodyH + footH;
 
     const canvas = document.createElement("canvas");
     canvas.width = W * dpr;
@@ -721,81 +772,67 @@
     const ctx = canvas.getContext("2d");
     ctx.scale(dpr, dpr);
 
-    // background
     ctx.fillStyle = "#FAF6EC";
     ctx.fillRect(0, 0, W, H);
 
     // header
     ctx.fillStyle = "#1E6B4F";
-    roundRect(ctx, 0, 0, W, headH, 0);
-    ctx.fill();
-
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, W, headH);
     ctx.textBaseline = "middle";
-    ctx.font = "700 26px Cairo, sans-serif";
     ctx.direction = "rtl";
     ctx.textAlign = "right";
-    ctx.fillText("إنتاج البراد " + (welder() || "—"), W - padX, 36);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 32px Cairo, sans-serif";
+    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2 - 12);
+    ctx.font = "400 20px Cairo, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,.82)";
+    ctx.fillText(fmtDate(new Date()), W - pad, headH / 2 + 24);
 
-    ctx.font = "400 19px Cairo, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,.86)";
-    ctx.fillText(subArea() + " · " + fmtDate(new Date()), W - padX, 68);
+    // body
+    let y = headH;
+    order.forEach((group, gi) => {
+      y += blockGap / 2;
+      if (gi > 0) {
+        ctx.fillStyle = "#E4DECF";
+        ctx.fillRect(pad, y - blockGap / 2, W - pad * 2, 1);
+      }
 
-    // columns (RTL: first column at the right)
-    const cols = [
-      { key: "weld", label: "اللحام", w: 150, ltr: true, align: "right" },
-      { key: "iso", label: "الأيزو", w: 340, ltr: true, align: "right" },
-      { key: "spool", label: "Spool", w: 250, ltr: true, align: "right" },
-      { key: "inch", label: "البوصة", w: 130, ltr: true, align: "right" }
-    ];
+      ctx.direction = "rtl";
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#1E6B4F";
+      ctx.font = TP_FONT;
+      ctx.fillText("TP Number: " + tpLabel(group.tp, group.isos[0] && group.isos[0].iso), W - pad, y + tpLine / 2);
+      y += tpLine;
 
-    // header row
-    ctx.fillStyle = "#E7F0E9";
-    ctx.fillRect(0, headH, W, colH);
-    ctx.fillStyle = "#1E6B4F";
-    ctx.font = "700 18px Cairo, sans-serif";
-    ctx.direction = "rtl";
-    ctx.textAlign = "right";
+      for (const iso of group.isos) {
+        ctx.fillStyle = "#1D2A23";
+        ctx.font = ISO_FONT;
+        ctx.fillText("Iso : " + iso.iso, W - pad, y + isoLine / 2);
+        y += isoLine;
 
-    let x = W - padX;
-    const colX = cols.map((c) => {
-      const right = x;
-      x -= c.w;
-      return right;
-    });
-    cols.forEach((c, i) => {
-      ctx.fillText(c.label, colX[i], headH + colH / 2);
-    });
-
-    // rows
-    state.today.forEach((r, ri) => {
-      const y = headH + colH + ri * rowH;
-      ctx.fillStyle = ri % 2 ? "#FFFDF7" : "#FFFFFF";
-      ctx.fillRect(0, y, W, rowH);
-      ctx.fillStyle = "#E4DECF";
-      ctx.fillRect(0, y + rowH - 1, W, 1);
-
-      const vals = [r.weldLabel, r.iso, r.from + " → " + r.to, inchText(r.inch)];
-      vals.forEach((v, i) => {
-        ctx.direction = cols[i].ltr ? "ltr" : "rtl";
-        ctx.textAlign = "right";
-        ctx.fillStyle = i === 0 ? "#1D2A23" : "#33413A";
-        ctx.font = (i === 0 ? "700 22px" : "400 18px") + " Cairo, sans-serif";
-        ctx.fillText(v, colX[i], y + rowH / 2);
-      });
+        ctx.fillStyle = "#3B4A42";
+        ctx.font = FW_FONT;
+        for (const r of iso.rows) {
+          ctx.fillText(
+            "Fw : " + r.weldLabel + " | " + inchText(r.inch) + " | " + r.from + " + " + r.to,
+            W - pad,
+            y + fwLine / 2
+          );
+          y += fwLine;
+        }
+      }
+      y += blockGap;
     });
 
-    // footer total
-    const fy = headH + colH + Math.max(state.today.length, 1) * rowH;
+    // footer
+    const fy = H - footH;
     ctx.fillStyle = "#F3EDDF";
     ctx.fillRect(0, fy, W, footH);
     ctx.direction = "rtl";
     ctx.textAlign = "right";
     ctx.fillStyle = "#1D2A23";
-    ctx.font = "700 20px Cairo, sans-serif";
-    ctx.fillText("الإجمالي", W - padX, fy + footH / 2);
-    ctx.fillStyle = "#1E6B4F";
-    ctx.fillText(n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " بوصة", W - padX - 110, fy + footH / 2);
+    ctx.font = "700 26px Cairo, sans-serif";
+    ctx.fillText("ID: " + (welder() || "—"), W - pad, fy + footH / 2);
 
     return canvas.toDataURL("image/png");
   }

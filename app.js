@@ -236,8 +236,8 @@
      ===================================================================== */
 
   const state = {
+    iso: "",
     weld: null,
-    iso: null,
     spoolFrom: "",
     spoolTo: "",
     inch: "",
@@ -300,6 +300,13 @@
     return list[(i + 1) % list.length];
   }
 
+  /* The spool a weld closes on: a join column if the dump has one, else the
+     next spool in the ISO's list (wrapping), else his last pick for that ISO. */
+  function toSpoolOf(w) {
+    const from = String(w.spool || "");
+    return String(w.join || "") || nextSpool(w.iso, from) || lastSpoolTo(w.iso) || "";
+  }
+
   function loadToday() {
     try {
       const saved = JSON.parse(localStorage.getItem("fitup.today") || "null");
@@ -322,6 +329,36 @@
     if (!base) return "";
     if (/C1$/i.test(base)) return base;
     return w && w.type === "field" ? base : base + "C1";
+  }
+
+  /* Weld numbers inside one ISO. A typed number matches as text (so 00 finds
+     001) and by value (so 7 finds 007 and 187); exact hits first. */
+  function searchWelds(iso, q) {
+    const raw = String(q || "").trim().replace(/\s+/g, "");
+    if (!raw) return [];
+    const rawUp = raw.toUpperCase();
+    const num = /^\d+$/.test(raw) ? String(parseInt(raw, 10)) : null;
+    const scored = [];
+    for (const w of Data.welds) {
+      if (String(w.iso) !== String(iso)) continue;
+      const n = String(w.weld || "").replace(/C1$/i, "").trim();
+      if (!n) continue;
+      const nUp = n.toUpperCase();
+      const nnum = /^\d+$/.test(n) ? String(parseInt(n, 10)) : null;
+      let rank = -1;
+      const take = (r) => { if (r >= 0 && (rank === -1 || r < rank)) rank = r; };
+      if (nUp === rawUp) take(0);
+      else if (nUp.startsWith(rawUp)) take(1);
+      else if (nUp.includes(rawUp)) take(2);
+      if (num && nnum) {
+        if (nnum === num) take(0);
+        else if (nnum.startsWith(num)) take(1);
+        else if (nnum.includes(num)) take(2);
+      }
+      if (rank >= 0) scored.push({ w, rank });
+    }
+    scored.sort((a, b) => a.rank - b.rank || (Number(a.w.weld) || 0) - (Number(b.w.weld) || 0));
+    return scored.slice(0, 12).map((x) => x.w);
   }
 
   /* =====================================================================
@@ -350,16 +387,43 @@
     $("stripDate").textContent = fmtDate(new Date());
   }
 
+  function renderIsoResults(fragment) {
+    const box = $("isoResults");
+    const q = String(fragment || "").trim();
+    if (!q) { box.hidden = true; box.innerHTML = ""; $("isoHint").textContent = "اكتب جزء من الرقم"; return; }
+    const found = Data.find(q);
+    box.hidden = false;
+    $("isoHint").textContent = found.length ? found.length + " أيزو" : "مفيش";
+    if (!found.length) {
+      box.innerHTML = '<div class="results-empty">مفيش أيزو فيه <b class="ltr">' + esc(q) + "</b></div>";
+      return;
+    }
+    box.innerHTML = found
+      .map((item) => {
+        const up = item.iso.toUpperCase();
+        const at = up.indexOf(q.toUpperCase());
+        const marked = at === -1 ? esc(item.iso)
+          : esc(item.iso.slice(0, at)) + "<mark>" + esc(item.iso.slice(at, at + q.length)) + "</mark>" + esc(item.iso.slice(at + q.length));
+        return (
+          '<button class="result" type="button" data-iso="' + esc(item.iso) + '">' +
+            '<span class="r-iso ltr">' + marked + "</span>" +
+            '<span class="r-meta">' + item.welds.length + " لحام</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
   function renderWeldResults(fragment) {
     const box = $("weldResults");
     const q = String(fragment || "").trim();
-    if (!q) {
+    if (!q || !state.iso) {
       box.hidden = true;
       box.innerHTML = "";
-      $("weldUnit").textContent = "لحام";
+      $("weldUnit").textContent = state.iso ? "اكتب الرقم" : "اختار الأيزو الأول";
       return;
     }
-    const found = Data.search(q);
+    const found = searchWelds(state.iso, q);
     box.hidden = false;
     $("weldUnit").textContent = found.length ? found.length + " نتايج" : "مفيش";
     if (!found.length) {
@@ -374,10 +438,10 @@
         const size = sizeToInch(w.size);
         const meta = added ? "مضاف" : [w.spool, size ? inchText(size) : ""].filter(Boolean).join(" · ");
         return (
-          '<button class="result' + (added ? " added" : "") + '" type="button" data-weld="' + esc(w.weld) + '" data-iso="' + esc(w.iso) + '">' +
+          '<button class="result' + (added ? " added" : "") + '" type="button" data-weld="' + esc(w.weld) + '">' +
             '<span class="r-main">' +
               '<span class="r-weld ltr">' + esc(String(w.weld).replace(/C1$/i, "")) + "</span>" +
-              '<span class="r-iso ltr">' + esc(w.iso) + "</span>" +
+              '<span class="r-iso ltr">' + esc(w.spool || "") + "</span>" +
             "</span>" +
             '<span class="r-meta ltr">' + esc(meta) + "</span>" +
           "</button>"
@@ -395,26 +459,31 @@
       .join("");
   }
 
-  function renderResolved() {
-    const box = $("resolved");
-    if (!state.weld) { box.hidden = true; return; }
-    box.hidden = false;
+  function renderFields() {
+    const item = state.iso ? Data.iso(state.iso) : null;
+    const w = state.weld;
 
-    const item = Data.iso(state.iso);
-    $("resIso").textContent = state.iso || "—";
     $("resTp").textContent = item && item.tp ? tpLabel(item.tp, state.iso) : "—";
-    $("resWeldNo").textContent = String(state.weld.weld).replace(/C1$/i, "");
-    $("resType").textContent = state.weld.type === "field" ? "فيلد" : "شوب · C1";
-    $("resType").className = "tag " + (state.weld.type === "field" ? "tag-field" : "tag-c1");
+    $("spoolFrom").textContent = w && state.spoolFrom ? state.spoolFrom : "—";
+    $("spoolTo").textContent = w && state.spoolTo ? state.spoolTo : "—";
+    $("resSpoolBtn").classList.toggle("need", !!(w && !state.spoolTo));
+    $("resSpoolBtn").disabled = !w;
 
-    $("resSpool").textContent = (state.spoolFrom || "—") + " → " + (state.spoolTo || "اختار");
-    $("resSpoolBtn").classList.toggle("need", !state.spoolTo);
+    if (w) {
+      $("resType").hidden = false;
+      $("resType").textContent = w.type === "field" ? "فيلد" : "شوب · C1";
+      $("resType").className = "tag " + (w.type === "field" ? "tag-field" : "tag-c1");
+    } else {
+      $("resType").hidden = true;
+    }
 
-    const fromSize = sizeToInch(state.weld.size);
-    $("inchHint").textContent = fromSize && String(fromSize) === String(state.inch) ? "من مقاس اللحام" : "من آخر اختيار";
+    const fromSize = w ? sizeToInch(w.size) : "";
+    $("inchHint").textContent = !w ? "—" : (fromSize && String(fromSize) === String(state.inch) ? "من مقاس اللحام" : "من آخر اختيار");
     renderInches();
 
-    $("addBtn").disabled = !(state.spoolTo && state.inch);
+    const dup = !!(w && alreadyAdded(state.iso, w.weld));
+    $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
+    $("addBtn").textContent = dup ? "متسجل النهاردة" : "إضافة لحام";
   }
 
   function renderToday() {
@@ -448,7 +517,7 @@
   }
 
   /* =====================================================================
-     SHEETS + DIALOGS
+     SHEETS
      ===================================================================== */
 
   function openSheet(title, html) {
@@ -483,35 +552,17 @@
 
   function openManualSheet() {
     const no = ($("weldInput").value || "").trim();
+    const spools = Data.spoolsOf(state.iso);
+    const from = spools[0] ? spools[0].spool : "";
     openSheet(
       "لحام جديد · " + no,
-      '<input class="input ltr" id="mIso" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="اكتب جزء من رقم الأيزو">' +
-        '<div class="results" id="mResults" style="margin-top:8px"></div>' +
-        '<div class="sheet-note">اللحام مش في الملف، فهيتحفظ على الموبايل.</div>'
+      '<div class="sheet-note">اللحام مش في الملف، فهيتحفظ على الموبايل في الأيزو <span class="ltr">' + esc(state.iso) + "</span>.</div>" +
+        '<button class="btn btn-primary" id="manualSave" type="button" style="margin-top:12px">حفظ اللحام</button>'
     );
-    const inp = $("mIso");
-    const paint = () => {
-      const found = Data.find(inp.value);
-      $("mResults").innerHTML = found.length
-        ? found.map((item) =>
-            '<button class="result" type="button" data-pick-iso="' + esc(item.iso) + '">' +
-              '<span class="r-iso ltr">' + esc(item.iso) + "</span>" +
-              '<span class="r-meta">' + item.welds.length + " لحام</span>" +
-            "</button>").join("")
-        : (inp.value.trim() ? '<div class="results-empty">مفيش أيزو فيه ' + esc(inp.value.trim()) + "</div>" : "");
-    };
-    inp.addEventListener("input", paint);
-    inp.focus();
-
-    $("mResults").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pick-iso]");
-      if (!b) return;
-      const iso = b.dataset.pickIso;
-      const spools = Data.spoolsOf(iso);
-      const from = spools[0] ? spools[0].spool : "";
-      const to = nextSpool(iso, from) || from;
+    $("manualSave").addEventListener("click", () => {
+      const to = nextSpool(state.iso, from) || from;
       const size = spools[0] ? sizeToInch(spools[0].size) : "";
-      const weld = { iso: iso, weld: no || "جديد", type: "shop", spool: from, join: to, size: size || lastInch() || "1" };
+      const weld = { iso: state.iso, weld: no || "جديد", type: "shop", spool: from, join: to, size: size || lastInch() || "1" };
       addExtraWeld(weld);
       Data.build();
       closeSheet();
@@ -595,8 +646,7 @@
         : "مفيش TP";
       renderMode();
       toast("تم تحميل " + parsed.rows.length + " صف");
-      clearWeld();
-      renderResolved();
+      clearIso();
       renderToday();
     }));
 
@@ -616,9 +666,10 @@
       $("tpState").textContent = Object.keys(map).length + " أيزو معاهم TP";
       renderMode();
       toast("تم تحميل TP لـ " + Object.keys(map).length + " أيزو");
-      clearWeld();
-      renderResolved();
+      const keep = state.iso;
+      clearIso();
       renderToday();
+      if (keep) chooseIso(keep);
     }));
 
     const clear = $("clearData");
@@ -628,8 +679,7 @@
       localStorage.removeItem("fitup.extraWelds");
       Data.load();
       closeSheet();
-      clearWeld();
-      renderResolved();
+      clearIso();
       renderMode();
       renderToday();
       toast("رجعنا للبيانات التجريبية");
@@ -640,29 +690,52 @@
      FLOW
      ===================================================================== */
 
-  function resolveWeld(w) {
-    state.weld = w;
-    state.iso = w.iso;
-    state.spoolFrom = String(w.spool || "");
-    state.spoolTo = String(w.join || "") || nextSpool(w.iso, w.spool) || lastSpoolTo(w.iso) || "";
-    state.inch = sizeToInch(w.size) || lastInch() || "1";
-    renderResolved();
-    $("weldInput").blur();
-  }
-
-  function resetSelection() {
+  function chooseIso(iso) {
+    state.iso = String(iso || "").trim();
     state.weld = null;
-    state.iso = null;
     state.spoolFrom = "";
     state.spoolTo = "";
     state.inch = "";
-    renderResolved();
+    $("isoInput").value = state.iso;
+    renderIsoResults("");
+    $("weldInput").value = "";
+    renderWeldResults("");
+    renderFields();
+  }
+
+  function clearIso() {
+    state.iso = "";
+    state.weld = null;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    $("isoInput").value = "";
+    $("weldInput").value = "";
+    renderIsoResults("");
+    renderWeldResults("");
+    renderFields();
+  }
+
+  function resolveWeld(w) {
+    state.weld = w;
+    state.spoolFrom = String(w.spool || "");
+    state.spoolTo = toSpoolOf(w);
+    state.inch = sizeToInch(w.size) || lastInch() || "1";
+    $("weldInput").value = String(w.weld).replace(/C1$/i, "");
+    $("weldResults").hidden = true;
+    $("weldResults").innerHTML = "";
+    $("weldUnit").textContent = "تم";
+    renderFields();
   }
 
   function clearWeld() {
-    resetSelection();
+    state.weld = null;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
     $("weldInput").value = "";
     renderWeldResults("");
+    renderFields();
   }
 
   function pushRow(w, from, to, inch) {
@@ -694,6 +767,7 @@
     $("weldInput").focus();
     toast("تم إضافة اللحام");
   }
+
   /* =====================================================================
      EXPORT
      ===================================================================== */
@@ -1023,44 +1097,88 @@
     $("filesBtn").addEventListener("click", openFilesSheet);
     $("demoNote").addEventListener("click", openFilesSheet);
 
-    const input = $("weldInput");
-    let debounce = null;
+    const isoInput = $("isoInput");
+    const weldInput = $("weldInput");
+    let isoDebounce = null;
+    let weldDebounce = null;
 
-    input.addEventListener("input", (e) => {
+    isoInput.addEventListener("input", (e) => {
       const v = e.target.value;
-      if (state.weld) resetSelection();
-      clearTimeout(debounce);
-      debounce = setTimeout(() => renderWeldResults(v), 90);
+      clearTimeout(isoDebounce);
+      isoDebounce = setTimeout(() => {
+        const t = v.trim();
+        if (state.iso && t.toUpperCase() !== state.iso.toUpperCase()) {
+          state.iso = "";
+          state.weld = null;
+          state.spoolFrom = "";
+          state.spoolTo = "";
+          state.inch = "";
+          weldInput.value = "";
+          renderWeldResults("");
+          renderFields();
+        }
+        if (t) {
+          const exact = Data.isos.find((x) => x.iso.toUpperCase() === t.toUpperCase());
+          if (exact) { chooseIso(exact.iso); return; }
+        }
+        renderIsoResults(t);
+      }, 90);
     });
 
-    input.addEventListener("focus", (e) => {
-      if (e.target.value.trim() && !state.weld) renderWeldResults(e.target.value);
+    isoInput.addEventListener("focus", (e) => { if (e.target.value.trim() && !state.iso) renderIsoResults(e.target.value); });
+
+    $("isoResults").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-iso]");
+      if (!btn) return;
+      chooseIso(btn.dataset.iso);
+      weldInput.focus();
     });
 
-    input.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      const found = Data.search(input.value);
+    weldInput.addEventListener("input", (e) => {
+      const v = e.target.value;
+      clearTimeout(weldDebounce);
+      weldDebounce = setTimeout(() => {
+        if (!state.iso) { renderWeldResults(""); return; }
+        if (state.weld) {
+          state.weld = null;
+          state.spoolFrom = "";
+          state.spoolTo = "";
+          state.inch = "";
+          renderFields();
+        }
+        const t = v.trim();
+        const found = searchWelds(state.iso, t);
+        const hit = found.find((x) => String(x.weld).replace(/C1$/i, "").toUpperCase() === t.replace(/C1$/i, "").toUpperCase());
+        if (hit) { resolveWeld(hit); return; }
+        renderWeldResults(t);
+      }, 90);
+    });
+
+    weldInput.addEventListener("focus", (e) => { if (e.target.value.trim() && !state.weld) renderWeldResults(e.target.value); });
+
+    weldInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !state.iso) return;
+      const found = searchWelds(state.iso, weldInput.value);
       if (found.length === 1) { e.preventDefault(); resolveWeld(found[0]); }
     });
 
     $("weldResults").addEventListener("click", (e) => {
       if (e.target.closest("#manualBtn")) { openManualSheet(); return; }
-      const btn = e.target.closest(".result");
+      const btn = e.target.closest("[data-weld]");
       if (!btn) return;
       const weld = Data.welds.find(
-        (x) => String(x.weld) === String(btn.dataset.weld) && String(x.iso) === String(btn.dataset.iso)
+        (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(btn.dataset.weld)
       );
       if (weld) resolveWeld(weld);
     });
 
-    $("resClear").addEventListener("click", () => { clearWeld(); input.focus(); });
-    $("resSpoolBtn").addEventListener("click", openSpoolSheet);
+    $("resSpoolBtn").addEventListener("click", () => { if (state.weld) openSpoolSheet(); });
 
     $("inches").addEventListener("click", (e) => {
       const btn = e.target.closest(".inch");
       if (!btn) return;
       state.inch = btn.dataset.inch;
-      renderResolved();
+      renderFields();
     });
 
     $("addBtn").addEventListener("click", addWeld);
@@ -1086,7 +1204,7 @@
       const s = e.target.closest("[data-spool]");
       if (!s) return;
       state.spoolTo = s.dataset.spool;
-      renderResolved();
+      renderFields();
       closeSheet();
     });
 
@@ -1107,7 +1225,7 @@
     wire();
     renderChip();
     renderMode();
-    renderResolved();
+    renderFields();
     renderToday();
     if (!welder()) setTimeout(openWelderSheet, 350);
   }

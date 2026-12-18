@@ -347,7 +347,25 @@
     String(sfx || "").trim().toUpperCase();
   function alreadyAdded(iso, base, sfx) {
     const k = rowKey(iso, base, sfx);
-    return state.today.some((r) => rowKey(r.iso, r.weldLabel, r.sfx) === k);
+    /* the row keeps the number and its type apart, so compare the same way:
+       a logged 002C1 is base 002 with type C1, not base 002C1 */
+    return state.today.some((r) => rowKey(r.iso, weldBase(r.weldLabel), r.sfx) === k);
+  }
+
+  /* One weld, one line: the same number with the same type cannot go into the
+     log twice on one ISO. The type is part of the weld, so 002 and 002C1 are
+     two different welds, and so are 007C1, 007C2 and 007S. */
+  function weldIso() { return (state.weld && state.weld.iso) || state.iso; }
+  function isDup() {
+    const w = state.weld;
+    return !!(w && alreadyAdded(weldIso(), weldBase(w.weld), state.suffix));
+  }
+  function renderDupNote(dup) {
+    const note = $("dupHint");
+    if (!note) return;
+    if (!dup) { note.hidden = true; return; }
+    $("dupHintLabel").textContent = weldLabel(state.weld, state.suffix);
+    note.hidden = false;
   }
 
   /* The weld number stays the number the dump gives (001, 007). Its type is a
@@ -501,31 +519,55 @@
   function renderWeldResults(fragment) {
     const box = $("weldResults");
     const q = String(fragment || "").trim();
-    if (!q || !state.iso) { box.hidden = true; box.innerHTML = ""; return; }
+    if (!q || !state.iso) { box.hidden = true; box.innerHTML = ""; syncChipState(); syncKbMode(); return; }
     const found = searchWelds(state.iso, q);
     box.hidden = false;
+    syncChipState();
+    syncKbMode();
+    setTimeout(revealList, 30);
     if (!found.length) {
       box.innerHTML =
         '<div class="results-empty">مفيش لحام بالرقم <b class="ltr">' + esc(q) + "</b>" +
         '<button class="mini-btn" id="manualBtn" type="button">ضيفه يدوي</button></div>';
+      syncKbMode();
       return;
     }
+    /* the list hangs under the weld-number box, so it stays on screen with the
+       keyboard up. Each row is the weld as it would be logged: number with the
+       type the chip is on, then its spool and size. A weld already in the log
+       with that type shows مضاف and cannot be picked again. */
     box.innerHTML = found
       .map((w) => {
-        const added = alreadyAdded(w.iso, weldBase(w.weld), state.suffix);
+        /* the row shows the weld as tapping it will log it: with the type the
+           chip is on, or the type it starts on (a shop weld starts C1) */
+        const sfx = state.suffix || defaultSfx(w);
+        const added = alreadyAdded(w.iso, weldBase(w.weld), sfx);
         const size = sizeToInch(w.size);
-        const meta = added ? "مضاف" : [w.spool, size ? inchText(size) : ""].filter(Boolean).join(" · ");
+        const meta = [w.spool, size ? inchText(size) : ""].filter(Boolean).join(" · ");
         return (
-          '<button class="result' + (added ? " added" : "") + '" type="button" data-weld="' + esc(w.weld) + '">' +
+          '<button class="result' + (added ? " added" : "") + '" type="button" data-weld="' + esc(w.weld) + '"' +
+            (added ? " disabled" : "") + ">" +
             '<span class="r-main">' +
-              '<span class="r-weld ltr">' + esc(weldBase(w.weld)) + "</span>" +
+              '<span class="r-weld ltr">' + esc(weldLabel(w, sfx)) + "</span>" +
               '<span class="r-iso">' + (w.type === "field" ? "فيلد" : "شوب") + "</span>" +
             "</span>" +
-            '<span class="r-meta ltr">' + esc(meta) + "</span>" +
+            (added
+              ? '<span class="r-added">مضاف</span>'
+              : '<span class="r-meta ltr">' + esc(meta) + "</span>") +
           "</button>"
         );
       })
       .join("");
+  }
+
+  /* the chip is live as soon as there is an ISO and a number in the box, so
+     the type can be changed straight from the list under it */
+  function syncChipState() {
+    const chip = $("sfxChip");
+    if (!chip) return;
+    chip.textContent = sfxText(state.suffix);
+    chip.classList.toggle("set", !!state.suffix);
+    chip.disabled = !state.iso || (!state.weld && !$("weldInput").value.trim());
   }
 
   function renderFields() {
@@ -546,25 +588,22 @@
     if (stEl && document.activeElement !== stEl) stEl.value = w ? state.spoolTo || "" : "";
 
     /* the type chip inside the weld number box: FW until he picks one */
-    const chip = $("sfxChip");
-    chip.textContent = sfxText(state.suffix);
-    chip.classList.toggle("set", !!state.suffix);
-    chip.disabled = !w;
+    syncChipState();
 
     const inchEl = $("inchInput");
     if (inchEl && document.activeElement !== inchEl) inchEl.value = state.inch ? inchText(state.inch) : "";
 
-    const dup = !!(w && alreadyAdded(state.iso, weldBase(w.weld), state.suffix));
+    const dup = isDup();
+    renderDupNote(dup);
     $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
-    $("addBtn").textContent = dup ? "متسجل النهاردة" : "إضافة لحام";
   }
 
   /* the add button alone, for while he is typing in a field */
   function updateAddState() {
     const w = state.weld;
-    const dup = !!(w && alreadyAdded(state.iso, weldBase(w.weld), state.suffix));
+    const dup = isDup();
+    renderDupNote(dup);
     $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
-    $("addBtn").textContent = dup ? "متسجل النهاردة" : "إضافة لحام";
   }
 
   function renderToday() {
@@ -642,6 +681,25 @@
      FLOW
      ===================================================================== */
 
+  /* A weld the dump does not carry: he types the number and it joins that
+     ISO's welds as a field weld, then everything works the same way. */
+  function addManualWeld(number) {
+    const base = weldBase(String(number || "").trim());
+    if (!state.iso) { toast("اختار الأيزو الأول"); return; }
+    if (!/^\d+$/.test(base)) { toast("اكتب رقم اللحام"); return; }
+    const found = Data.welds.find(
+      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
+    );
+    if (found) { resolveWeld(found); return; }
+    addExtraWeld({ iso: state.iso, weld: base, type: "field", spool: "", join: "", size: "", tp: (Data.iso(state.iso) || {}).tp || "" });
+    Data.load();
+    const made = Data.welds.find(
+      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
+    );
+    if (made) resolveWeld(made);
+    else toast("مش عارف أضيف اللحام ده");
+  }
+
   function chooseIso(iso) {
     state.iso = String(iso || "").trim();
     state.tpQuery = String(((Data.iso(state.iso) || {}).tp) || "").replace(/^0+(?=\d)/, "");
@@ -675,8 +733,10 @@
 
   function resolveWeld(w) {
     state.weld = w;
-    /* a shop weld is C1 unless he picks another; a field weld starts bare */
-    state.suffix = defaultSfx(w);
+    /* a shop weld is C1 unless he picks another; a field weld starts bare.
+       A type he already picked in the chip stays picked when he takes a weld
+       from the list. */
+    state.suffix = state.suffix || defaultSfx(w);
     state.spoolFrom = String(w.spool || "");
     state.spoolTo = toSpoolOf(w);
     state.inch = sizeToInch(w.size) || lastInch() || "1";
@@ -685,6 +745,7 @@
     $("weldResults").innerHTML = "";
     hideSfxResults();
     renderFields();
+    syncKbMode();
   }
 
   function clearWeld() {
@@ -698,6 +759,7 @@
     $("weldResults").hidden = true;
     $("weldResults").innerHTML = "";
     renderFields();
+    syncKbMode();
   }
 
   function pushRow(w, from, to, inch) {
@@ -717,8 +779,9 @@
 
   function addWeld() {
     if (!state.weld || !state.spoolTo || !state.inch) return;
-    if (alreadyAdded(state.iso, weldBase(state.weld.weld), state.suffix)) {
-      toast("اللحام ده متسجل النهاردة");
+    if (isDup()) {
+      renderDupNote(true);
+      toast("اللحام " + weldLabel(state.weld, state.suffix) + " متسجل خلاص في لوج النهاردة");
       return;
     }
     pushRow(state.weld, state.spoolFrom, state.spoolTo, state.inch);
@@ -1168,11 +1231,9 @@
           state.inch = "";
           renderFields();
         }
-        const t = v.trim();
-        const found = searchWelds(state.iso, t);
-        const hit = found.find((x) => weldBase(x.weld).toUpperCase() === weldBase(t).toUpperCase());
-        if (hit) { resolveWeld(hit); return; }
-        renderWeldResults(t);
+        /* the list stays open under the box and he taps the weld he means,
+           so an exact number does not jump into the row on its own */
+        renderWeldResults(v.trim());
       }, 90);
     });
 
@@ -1185,9 +1246,9 @@
     });
 
     $("weldResults").addEventListener("click", (e) => {
-      if (e.target.closest("#manualBtn")) { openManualSheet(weldInput.value); return; }
+      if (e.target.closest("#manualBtn")) { addManualWeld(weldInput.value); return; }
       const btn = e.target.closest("[data-weld]");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const weld = Data.welds.find(
         (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(btn.dataset.weld)
       );
@@ -1196,7 +1257,7 @@
 
     /* the chip in the weld box opens the three types */
     $("sfxChip").addEventListener("click", () => {
-      if (!state.weld) return;
+      if (!state.iso || (!state.weld && !$("weldInput").value.trim())) return;
       if (!$("sfxResults").hidden) { hideSfxResults(); return; }
       renderSfxResults();
     });
@@ -1208,6 +1269,7 @@
       state.suffix = state.suffix === btn.dataset.sfx ? "" : btn.dataset.sfx;
       hideSfxResults();
       renderFields();
+      if (!$("weldResults").hidden) renderWeldResults($("weldInput").value);
     });
 
     document.addEventListener("click", (e) => {
@@ -1280,6 +1342,93 @@
   }
 
   /* =====================================================================
+     KEYBOARD
+     On a phone the keyboard covers the bottom half, so while a field is
+     focused the add button sits just above it and the field scrolls itself
+     clear of the top bar and of that button.
+     ===================================================================== */
+
+  const vv = window.visualViewport || null;
+
+  function kbHeight() {
+    if (!vv) return 0;
+    return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  }
+
+  function syncKb() {
+    const kb = kbHeight();
+    document.documentElement.style.setProperty("--kb", kb + "px");
+  }
+
+  function isField(el) {
+    return !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName || "");
+  }
+
+  /* put the field he is typing in the band between the top bar and the
+     floating add button, so neither of them covers it, and the list under it
+     has room. Instant, so a second call measures the real position. */
+  function reveal(el) {
+    const box = el.closest(".f") || el;
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    let bottom = window.innerHeight;
+    if (vv) bottom = Math.min(bottom, vv.height + vv.offsetTop);
+    if (document.documentElement.classList.contains("kb")) {
+      bottom = Math.min(bottom, $("addBtn").getBoundingClientRect().top - 6);
+    }
+    const r = box.getBoundingClientRect();
+    let delta = 0;
+    if (r.top < top) delta = r.top - top - 2;
+    else if (r.bottom > bottom) delta = Math.min(r.bottom - bottom + 2, r.top - top - 2);
+    if (delta) window.scrollBy({ top: delta, behavior: "auto" });
+  }
+
+  /* the list hangs under the number box: if it runs under the floating add
+     button, nudge it up, but never push the number box off the top */
+  function revealList() {
+    const box = $("weldResults");
+    if (!box || box.hidden) return;
+    const field = $("weldInput").closest(".f");
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    const bottom = Math.min(window.innerHeight, $("addBtn").getBoundingClientRect().top - 6);
+    const r = box.getBoundingClientRect();
+    if (r.bottom <= bottom) return;
+    const room = Math.max(0, field.getBoundingClientRect().top - top);
+    window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
+  }
+
+  /* typing mode: a field is focused or the weld list is open under the box.
+     In it the add button rides at the bottom of the screen and the bottom bar
+     steps aside, so the row and its list are never behind the keyboard. */
+  function kbMode() {
+    return isField(document.activeElement) || !$("weldResults").hidden;
+  }
+  function syncKbMode() {
+    document.documentElement.classList.toggle("kb", kbMode());
+    syncKb();
+  }
+
+  function wireKeyboard() {
+    document.addEventListener("focusin", (e) => {
+      if (!isField(e.target)) return;
+      syncKbMode();
+      /* the keyboard slides in, so measure and reveal once it has settled */
+      setTimeout(() => { syncKbMode(); reveal(e.target); }, 300);
+      setTimeout(() => { syncKbMode(); reveal(e.target); }, 650);
+    });
+    document.addEventListener("focusout", () => {
+      setTimeout(syncKbMode, 80);
+    });
+    if (vv) {
+      vv.addEventListener("resize", syncKb);
+      vv.addEventListener("scroll", syncKb);
+    }
+    window.addEventListener("resize", syncKb);
+    syncKb();
+  }
+
+  /* =====================================================================
      BOOT
      ===================================================================== */
 
@@ -1287,6 +1436,7 @@
     Data.load();
     loadToday();
     wire();
+    wireKeyboard();
     renderChip();
     renderFields();
     renderToday();

@@ -60,6 +60,9 @@ body {
 
 /* top bar */
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -175,6 +178,14 @@ body {
   overflow: hidden;
   background: #fff;
 }
+/* the weld list under the number box: three rows, then it scrolls itself */
+#weldResults { max-height: 152px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* one line per weld: the number with its type, then the spool and size */
+#weldResults .result { min-height: 50px; padding: 3px 11px; }
+#weldResults .r-main { flex-direction: row; align-items: baseline; gap: 7px; }
+#weldResults .r-iso { font-size: 10px; }
+.r-added { font-size: 10.5px; font-weight: 700; color: #A6392B; white-space: nowrap; }
+.result.added:disabled { cursor: default; }
 .result {
   display: flex;
   align-items: center;
@@ -302,7 +313,7 @@ body {
 .btn-primary:active { background: #17553F; }
 .btn-primary[disabled] { background: #D9DED8; color: #97A29A; }
 .btn-ghost { background: #fff; color: var(--green); border-color: var(--line); }
-.add { width: 100%; min-height: 52px; margin-top: 12px; font-size: 15px; }
+.add { width: 100%; min-height: 50px; margin-top: 8px; font-size: 15px; }
 
 /* today */
 .today { margin: 16px 0 6px; }
@@ -666,7 +677,7 @@ body {
 
 .card {
   margin: 0 0 12px;
-  padding: 13px 13px 14px;
+  padding: 10px 12px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
@@ -677,8 +688,8 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 9px;
-  margin-bottom: 11px;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
   font-size: 11px;
   color: var(--muted);
@@ -698,12 +709,12 @@ body {
   color: inherit;
   text-align: right;
 }
-.f .cap { display: block; margin-bottom: 4px; font-size: 10px; color: var(--muted); }
+.f .cap { display: block; margin-bottom: 3px; font-size: 10px; color: var(--muted); }
 .fbox {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -736,7 +747,7 @@ body {
 .f.iso .fbox input { font-size: 13px; font-weight: 600; }
 .f.iso .fbox input::placeholder { font-size: 11.5px; font-weight: 400; }
 
-.grid2 { gap: 10px; margin-top: 11px; }
+.grid2 { gap: 12px; margin-top: 8px; }
 .results { margin-top: 7px; border-radius: 6px; }
 .tpline { margin: 9px 1px 0; }
 .add { margin-top: 12px; border-radius: 6px; }
@@ -781,7 +792,7 @@ body {
 .thead { padding-bottom: 6px; }
 
 /* test pack box sits above the ISO box */
-.f.tp { margin-bottom: 11px; }
+.f.tp { margin-bottom: 8px; }
 .f.tp .fbox input { font-size: 13px; font-weight: 600; }
 .f.tp .fbox input::placeholder { font-size: 11.5px; font-weight: 400; }
 
@@ -805,7 +816,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 11px;
+  margin-top: 8px;
 }
 .spoolrow > .cap { align-self: center; margin-bottom: 5px; font-size: 10px; color: var(--muted); }
 .spair { display: flex; align-items: center; justify-content: center; gap: 9px; }
@@ -820,7 +831,7 @@ body {
 
 /* weld row: number | C1 C2 S | diameter, and the spool pair on the same columns */
 /* the weld row and the spool row share one grid, so every box lines up */
-.grid2 { grid-template-columns: 1fr 1fr; gap: 22px; align-items: end; }
+.grid2 { grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .spair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -892,3 +903,44 @@ body {
 #sfxResults .result .r-tp { font-size: 13px; font-weight: 700; color: var(--ink); }
 #sfxResults .result.picked { background: var(--green); border-color: var(--green); }
 #sfxResults .result.picked .r-tp { color: #fff; }
+
+/* the weld is already in today's log: one line, no dialog */
+.dupnote {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #FBEFEC;
+  border: 1px solid #F0D5CF;
+  color: #A6392B;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: right;
+}
+.dupnote .ltr { font-weight: 800; }
+
+/* ---- typing on a phone ------------------------------------------------
+   The keyboard covers the bottom half. While a field is focused the add
+   button rides just above it (--kb is the keyboard height on phones whose
+   viewport does not shrink), and every field scrolls itself clear of the
+   top bar and of that button. */
+.fbox, .add { scroll-margin-top: 84px; scroll-margin-bottom: 76px; }
+
+html.kb #addBtn {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--kb, 0px) + 8px);
+  transform: translateX(-50%);
+  width: min(calc(100vw - 24px), 536px);
+  margin: 0;
+  z-index: 35;
+  box-shadow: 0 6px 18px rgba(16, 32, 27, .2);
+}
+html.kb #addBtn { min-height: 44px; font-size: 14px; }
+html.kb .toast { bottom: calc(var(--kb, 0px) + 58px); }
+html.kb .card.entry { padding-bottom: 64px; }
+html.kb .bottombar { display: none; }
+/* the card's own title steps aside while he types: the row is what matters */
+html.kb .card.entry .card-head { display: none; }
+html.kb .card.entry { padding-top: 10px; }
+html.kb .card.entry .dupnote { margin-bottom: 4px; }

@@ -364,7 +364,7 @@ body {
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: 1fr 1.4fr;
+  grid-template-columns: 1fr 1.4fr 52px;
   gap: 8px;
   padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
@@ -939,7 +939,6 @@ html.kb #addBtn {
 html.kb #addBtn { min-height: 44px; font-size: 14px; }
 html.kb .toast { bottom: calc(var(--kb, 0px) + 58px); }
 html.kb .card.entry { padding-bottom: 64px; }
-html.kb .bottombar { display: none; }
 /* the card's own title steps aside while he types: the row is what matters */
 html.kb .card.entry .card-head { display: none; }
 html.kb .card.entry { padding-top: 10px; }
@@ -963,3 +962,15 @@ html.kb .card.entry .dupnote { margin-bottom: 4px; }
   line-height: 1;
 }
 .clr:active { background: #E2E8E4; color: var(--dark); }
+
+/* the share button: icon only, same height as the two words beside it */
+.bar-share {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-color: var(--green);
+  color: var(--green);
+  background: #fff;
+}
+.bar-share:active { background: var(--green-soft); }
+.bar-share[disabled] { opacity: .4; }

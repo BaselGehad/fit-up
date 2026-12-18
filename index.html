@@ -105,7 +105,14 @@
 
   <nav class="bottombar">
     <button class="bar-btn" id="copyBtn" type="button">نسخ</button>
-    <button class="bar-btn bar-primary" id="exportBtn" type="button">تصدير</button>
+    <button class="bar-btn bar-primary" id="exportBtn" type="button">تصدير صورة</button>
+    <button class="bar-btn bar-share" id="shareBtn" type="button" aria-label="مشاركة">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 15V3"/><path d="m8 7 4-4 4 4"/>
+        <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>
+      </svg>
+    </button>
   </nav>
 </div>
 
@@ -117,24 +124,6 @@
     <button class="mini" id="sheetClose" type="button" aria-label="إغلاق">×</button>
   </div>
   <div class="sheet-body" id="sheetBody"></div>
-</div>
-
-<!-- export preview -->
-<div class="modal" id="exportModal" hidden role="dialog" aria-modal="true">
-  <div class="modal-card">
-    <div class="modal-head">
-      <span>تصدير</span>
-      <button class="mini" id="exportClose" type="button" aria-label="إغلاق">×</button>
-    </div>
-    <div class="modal-body">
-      <img id="exportImg" alt="جدول الإنتاج">
-      <div class="export-text" id="exportText"></div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" id="copyFromModal" type="button">نسخ النص</button>
-      <a class="btn btn-primary" id="downloadImg" download="fit-up.png" href="#">تنزيل الصورة</a>
-    </div>
-  </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>

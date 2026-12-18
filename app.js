@@ -640,6 +640,7 @@
       : "لا يوجد لحامات";
     $("copyBtn").disabled = !n;
     $("exportBtn").disabled = !n;
+    $("shareBtn").disabled = !n;
   }
 
   /* =====================================================================
@@ -1078,17 +1079,57 @@
     ctx.closePath();
   }
 
-  function openExport() {
+  /* تصدير is the image itself: one tap builds the table and saves it */
+  function cardName() { return "fit-up-" + todayKey() + ".png"; }
+
+  function cardBlob() {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        c.getContext("2d").drawImage(img, 0, 0);
+        c.toBlob((b) => resolve(b), "image/png");
+      };
+      img.onerror = () => resolve(null);
+      img.src = buildCard();
+    });
+  }
+
+  async function downloadImage() {
     if (!state.today.length) return;
-    const img = buildCard();
-    $("exportImg").src = img;
-    $("downloadImg").href = img;
-    $("downloadImg").download = "fit-up-" + todayKey() + ".png";
-    $("exportText").innerHTML = buildText()
-      .split("\n")
-      .map((line) => '<div dir="rtl">' + (line.trim() ? esc(line) : "&nbsp;") + "</div>")
-      .join("");
-    $("exportModal").hidden = false;
+    const blob = await cardBlob();
+    if (!blob) { toast("مش عارف أعمل الصورة"); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cardName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast("تم تنزيل الصورة");
+  }
+
+  /* مشاركة: the phone's own share sheet with the image attached, so WhatsApp is
+     first in the list; text on its own goes straight into WhatsApp */
+  async function shareToday() {
+    if (!state.today.length) return;
+    const text = buildText();
+    const blob = await cardBlob();
+    const file = blob ? new File([blob], cardName(), { type: "image/png" }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: text });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    /* no picture to hand over: the text goes straight into WhatsApp */
+    const w = window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+    if (!w) toast("المتصفح ده مش بيدعم المشاركة، استخدم تصدير صورة أو نسخ");
   }
 
   async function copyText() {
@@ -1316,10 +1357,8 @@
     });
 
     $("copyBtn").addEventListener("click", copyText);
-    $("exportBtn").addEventListener("click", openExport);
-
-    $("exportClose").addEventListener("click", () => { $("exportModal").hidden = true; });
-    $("copyFromModal").addEventListener("click", copyText);
+    $("exportBtn").addEventListener("click", downloadImage);
+    $("shareBtn").addEventListener("click", shareToday);
 
     $("sheetClose").addEventListener("click", closeSheet);
     $("scrim").addEventListener("click", closeSheet);
@@ -1336,7 +1375,6 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (!$("exportModal").hidden) { $("exportModal").hidden = true; return; }
       closeSheet();
     });
   }
@@ -1380,7 +1418,7 @@
     let delta = 0;
     if (r.top < top) delta = r.top - top - 2;
     else if (r.bottom > bottom) delta = Math.min(r.bottom - bottom + 2, r.top - top - 2);
-    if (delta) window.scrollBy({ top: delta, behavior: "auto" });
+    if (delta) { quietScroll(450); window.scrollBy({ top: delta, behavior: "auto" }); }
   }
 
   /* the list hangs under the number box: if it runs under the floating add
@@ -1395,17 +1433,20 @@
     const r = box.getBoundingClientRect();
     if (r.bottom <= bottom) return;
     const room = Math.max(0, field.getBoundingClientRect().top - top);
+    quietScroll(450);
     window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
   }
 
   /* typing mode: a field is focused or the weld list is open under the box.
      In it the add button rides at the bottom of the screen and the bottom bar
      steps aside, so the row and its list are never behind the keyboard. */
+  let typingPaused = false;
   function kbMode() {
-    return isField(document.activeElement) || !$("weldResults").hidden;
+    return !typingPaused && (isField(document.activeElement) || !$("weldResults").hidden);
   }
   function syncKbMode() {
     document.documentElement.classList.toggle("kb", kbMode());
+    quietScroll(300);
     syncKb();
   }
 
@@ -1441,9 +1482,23 @@
     });
   }
 
+  /* our own scrolling must not be mistaken for his */
+  let quietScrollUntil = 0;
+  function quietScroll(ms) { quietScrollUntil = Date.now() + ms; }
+
   function wireKeyboard() {
+    /* the moment he scrolls, typing mode ends: the bottom bar comes back and
+       the add button returns to its place in the card */
+    window.addEventListener("scroll", () => {
+      if (Date.now() < quietScrollUntil) return;
+      if (!document.documentElement.classList.contains("kb")) return;
+      typingPaused = true;
+      syncKbMode();
+    }, { passive: true });
+
     document.addEventListener("focusin", (e) => {
       if (!isField(e.target)) return;
+      typingPaused = false;
       syncKbMode();
       /* the keyboard slides in, so measure and reveal once it has settled */
       setTimeout(() => { syncKbMode(); reveal(e.target); }, 300);

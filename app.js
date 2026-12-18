@@ -18,16 +18,16 @@
      fitter drops on the Files screen. */
   const DEMO = {
     welds: [
-      { iso: "1B03A02-FLO-1B03618711", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75" },
-      { iso: "1B03A07-INA-1B03051320", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2" },
-      { iso: "1B03A07-INA-1B03051320", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2" }
+      { iso: "1B03A02-FLO-1B03618711", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A07-INA-1B03051320", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03193" },
+      { iso: "1B03A07-INA-1B03051320", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2", tp: "03193" }
     ]
   };
 
@@ -36,10 +36,12 @@
     mode: "sample",
     isos: [],
     byIso: new Map(),
+    tpMap: {},
 
     load() {
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
+      try { this.tpMap = JSON.parse(localStorage.getItem("fitup.tp") || "{}") || {}; } catch (e) { this.tpMap = {}; }
       if (stored && stored.welds && stored.welds.length) {
         this.rows = stored;
         this.mode = "files";
@@ -54,7 +56,7 @@
       const map = new Map();
       const get = (iso) => {
         const key = String(iso || "").trim();
-        if (!map.has(key)) map.set(key, { iso: key, welds: [], spools: [] });
+        if (!map.has(key)) map.set(key, { iso: key, welds: [], spools: [], tp: "" });
         return map.get(key);
       };
 
@@ -72,10 +74,12 @@
         if (!w.iso) continue;
         const item = get(w.iso);
         item.welds.push(w);
+        if (!item.tp && w.tp) item.tp = String(w.tp).trim();
         addSpool(item, w.spool, w.size);
         addSpool(item, w.join, w.size);
       }
       for (const item of map.values()) {
+        if (!item.tp && this.tpMap[item.iso]) item.tp = String(this.tpMap[item.iso]).trim();
         item.spools.sort((a, b) => a.spool.localeCompare(b.spool, "en", { numeric: true }));
         item.welds.sort((a, b) => String(a.weld).localeCompare(String(b.weld), "en", { numeric: true }));
       }
@@ -103,6 +107,11 @@
     },
 
     iso(iso) { return this.byIso.get(String(iso || "").trim()) || null; },
+
+    setTpMap(map) {
+      localStorage.setItem("fitup.tp", JSON.stringify(map || {}));
+      this.load();
+    },
 
     setFiles(welds) {
       localStorage.setItem("fitup.data", JSON.stringify({ welds: welds, savedAt: Date.now() }));
@@ -135,7 +144,8 @@
     spool: ["spoolno", "spoolnumber", "spool", "spoolno.", "spool #"],
     weld: ["weldno", "weldnumber", "weld", "weldno.", "weld #"],
     type: ["weldtype", "type", "shopfield", "shop or field"],
-    size: ["size", "diainch", "dia", "inch", "sizeinch", "diameter"]
+    size: ["size", "diainch", "dia", "inch", "sizeinch", "diameter"],
+    tp: ["testpackno", "testpacknumber", "testpack", "tp", "tpno", "test pack no"]
   };
 
   function normKey(s) {
@@ -470,60 +480,89 @@
 
   function openFilesSheet() {
     const welds = Data.rows && Data.rows.welds ? Data.rows.welds.length : 0;
+    const tpCount = Object.keys(Data.tpMap || {}).length;
     const modeText = Data.mode === "files"
       ? "بيانات محفوظة على الموبايل · " + Data.isos.length + " أيزو"
       : "بيانات تجريبية · " + Data.isos.length + " أيزو";
 
     openSheet(
-      "ملف اللحامات",
-      '<div class="sheet-note">حمّل ملف اللحامات (Weld Dump) مرة واحدة. بيتحفظ على الموبايل ومش بيتبعت لأي مكان.</div>' +
+      "الملفات",
+      '<div class="sheet-note">ملف اللحامات لازم. ملف الاسبولات اختياري، بس هو اللي بيجيب رقم الـTP لكل أيزو.</div>' +
         '<div class="file-drop" id="dropWelds"><span>Weld Dump</span><small>CSV · اضغط أو اسحب الملف هنا</small></div>' +
         '<div class="file-state"><span id="weldsState">' + welds + " لحام</span></div>" +
+        '<div class="file-drop" id="dropSpools" style="margin-top:12px"><span>Spool Dump</span><small>CSV · للـTP · اختياري</small></div>' +
+        '<div class="file-state"><span id="tpState">' + (tpCount ? tpCount + " أيزو معاهم TP" : "مفيش TP") + "</span></div>" +
         '<div class="sheet-note" id="filesMode" style="margin-top:14px">' + modeText + "</div>" +
-        (Data.mode === "files" ? '<button class="btn btn-ghost" id="clearData" type="button">مسح الملف والرجوع للتجريبي</button>' : "")
+        (Data.mode === "files" ? '<button class="btn btn-ghost" id="clearData" type="button">مسح الملفات والرجوع للتجريبي</button>' : "")
     );
 
-    const drop = $("dropWelds");
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv,text/csv";
-    input.style.display = "none";
-    document.body.appendChild(input);
+    function wireZone(dropId, onFile) {
+      const drop = $(dropId);
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".csv,text/csv";
+      input.style.display = "none";
+      document.body.appendChild(input);
 
-    drop.addEventListener("click", () => input.click());
-    ["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
-    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-    drop.addEventListener("drop", (e) => {
-      const file = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (file) readFile(file);
-    });
-    input.addEventListener("change", () => {
-      if (input.files && input.files[0]) readFile(input.files[0]);
-    });
+      drop.addEventListener("click", () => input.click());
+      ["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+      ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+      drop.addEventListener("drop", (e) => {
+        const file = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) onFile(file);
+      });
+      input.addEventListener("change", () => {
+        if (input.files && input.files[0]) onFile(input.files[0]);
+      });
+    }
 
-    function readFile(file) {
+    function read(file, done) {
       const reader = new FileReader();
-      reader.onload = () => {
-        const parsed = parseCsv(reader.result);
-        if (!parsed.rows || !parsed.rows.length) {
-          toast("الملف مفيهوش صفوف");
-          return;
-        }
-        Data.setFiles(parsed.rows);
-        $("weldsState").textContent = parsed.rows.length + " لحام";
-        $("filesMode").textContent = "بيانات محفوظة على الموبايل · " + Data.isos.length + " أيزو";
-        renderMode();
-        toast("تم تحميل " + parsed.rows.length + " صف");
-        resetFlow();
-        renderChosen();
-        renderToday();
-      };
+      reader.onload = () => done(parseCsv(reader.result));
       reader.readAsText(file, "utf-8");
     }
+
+    wireZone("dropWelds", (file) => read(file, (parsed) => {
+      if (!parsed.rows || !parsed.rows.length) { toast("الملف مفيهوش صفوف"); return; }
+      Data.setFiles(parsed.rows);
+      $("weldsState").textContent = parsed.rows.length + " لحام";
+      $("filesMode").textContent = "بيانات محفوظة على الموبايل · " + Data.isos.length + " أيزو";
+      $("tpState").textContent = Object.keys(Data.tpMap || {}).length
+        ? Object.keys(Data.tpMap).length + " أيزو معاهم TP"
+        : "مفيش TP";
+      renderMode();
+      toast("تم تحميل " + parsed.rows.length + " صف");
+      resetFlow();
+      renderChosen();
+      renderToday();
+    }));
+
+    wireZone("dropSpools", (file) => read(file, (parsed) => {
+      if (!parsed.rows || !parsed.rows.length) { toast("الملف مفيهوش صفوف"); return; }
+      const map = {};
+      for (const row of parsed.rows) {
+        const iso = String(row.iso || "").trim();
+        const tp = String(row.tp || "").trim();
+        if (iso && tp && !map[iso]) map[iso] = tp;
+      }
+      if (!Object.keys(map).length) {
+        toast("مفيش عمود TP في الملف ده");
+        return;
+      }
+      Data.setTpMap(map);
+      $("tpState").textContent = Object.keys(map).length + " أيزو معاهم TP";
+      renderMode();
+      toast("تم تحميل TP لـ " + Object.keys(map).length + " أيزو");
+      resetFlow();
+      renderChosen();
+      renderToday();
+    }));
 
     const clear = $("clearData");
     if (clear) clear.addEventListener("click", () => {
       Data.clearFiles();
+      localStorage.removeItem("fitup.tp");
+      Data.load();
       closeSheet();
       resetFlow();
       renderChosen();
@@ -576,6 +615,7 @@
       to: state.spoolTo,
       inch: String(state.inch),
       type: state.weld.type,
+      tp: (Data.iso(state.iso) || {}).tp || "",
       at: Date.now()
     });
     saveToday();
@@ -597,22 +637,47 @@
 
   function subArea() {
     if (!state.today.length) return "";
-    const first = state.today[0].iso;
-    return first.split("-")[0] || "";
+    const last = state.today[state.today.length - 1].iso;
+    return String(last).split("-")[0] || "";
   }
 
   function buildText() {
-    const { n, total } = summaryLines();
-    const head = "إنتاج البراد " + (welder() || "—") + " — " + subArea() + " — " + fmtDate(new Date());
-    /* Each cell is wrapped in LRM so Latin values keep their own direction
-       inside the right-to-left row, and WhatsApp shows the columns in the
-       same order as the card image. */
+    /* Layout Bassel set: blocks grouped by test pack, ISOs under their test
+       pack, one "Fw :" line per weld (inch before the spools), the fitter's
+       ID last. Full ISO and full test pack numbers, never shortened. */
     const cell = (v) => "\u200E" + v + "\u200E";
-    const header = ["اللحام", "الأيزو", "Spool", "البوصة"].map(cell).join(" | ");
-    const lines = state.today.map((r) =>
-      [r.weldLabel, r.iso, r.from + " → " + r.to, inchText(r.inch)].map(cell).join(" | ")
-    );
-    return [head, "", header, ...lines, "", "الإجمالي: " + n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " بوصة"].join("\n");
+
+    const tpOrder = [];
+    const byTp = new Map();
+    for (const r of state.today) {
+      const tp = String(r.tp || "").trim() || "\u2014";
+      let group = byTp.get(tp);
+      if (!group) {
+        group = { tp: tp, isos: [], byIso: new Map() };
+        byTp.set(tp, group);
+        tpOrder.push(group);
+      }
+      let iso = group.byIso.get(r.iso);
+      if (!iso) {
+        iso = { iso: r.iso, rows: [] };
+        group.byIso.set(r.iso, iso);
+        group.isos.push(iso);
+      }
+      iso.rows.push(r);
+    }
+
+    const blocks = tpOrder.map((group) => {
+      const parts = ["TP Number: " + cell(group.tp)];
+      for (const iso of group.isos) {
+        const lines = ["Iso : " + cell(iso.iso)].concat(
+          iso.rows.map((r) => "Fw : " + cell(r.weldLabel) + " | " + cell(inchText(r.inch)) + " | " + cell(r.from + " + " + r.to))
+        );
+        parts.push(lines.join("\n"));
+      }
+      return parts.join("\n\n");
+    });
+
+    return blocks.concat(["ID: " + cell(welder() || "\u2014")]).join("\n\n");
   }
 
   function buildCard() {
@@ -729,7 +794,7 @@
     $("downloadImg").download = "fit-up-" + todayKey() + ".png";
     $("exportText").innerHTML = buildText()
       .split("\n")
-      .map((line) => '<div dir="rtl">' + esc(line) + "</div>")
+      .map((line) => '<div dir="rtl">' + (line.trim() ? esc(line) : "&nbsp;") + "</div>")
       .join("");
     $("exportModal").hidden = false;
   }

@@ -641,6 +641,30 @@
     return String(last).split("-")[0] || "";
   }
 
+  /* ISO shape: <sub area>-<service>-<drawing>, e.g. 1B03A07-INA-1B03051320.
+     The service code is the second segment. */
+  function serviceOf(iso) {
+    const parts = String(iso || "").split("-");
+    const code = parts.length >= 3 ? parts[1] : "";
+    return /^[A-Za-z]{2,4}$/.test(code) ? code.toUpperCase() : "";
+  }
+
+  /* The area is the head of the sub area: 1B03A07 -> 1B03. */
+  function areaOf(iso) {
+    const first = String(iso || "").split("-")[0];
+    const m = first.match(/^(\d[A-Z]\d{2})/);
+    return m ? m[1] : "";
+  }
+
+  /* "TP Number: FUG-3198" — service code plus the test pack number, with the
+     sheet's leading zero dropped (03198 -> 3198). */
+  function tpLabel(tp, iso) {
+    const raw = String(tp || "").trim();
+    if (!raw || raw === "\u2014") return "\u2014";
+    const parts = [areaOf(iso), serviceOf(iso), raw.replace(/^0+(?=\d)/, "")].filter(Boolean);
+    return parts.join("-");
+  }
+
   function buildText() {
     /* Layout Bassel set: blocks grouped by test pack, ISOs under their test
        pack, one "Fw :" line per weld (inch before the spools), the fitter's
@@ -667,7 +691,7 @@
     }
 
     const blocks = tpOrder.map((group) => {
-      const parts = ["TP Number: " + cell(group.tp)];
+      const parts = ["TP Number: " + cell(tpLabel(group.tp, group.isos[0] && group.isos[0].iso))];
       for (const iso of group.isos) {
         const lines = ["Iso : " + cell(iso.iso)].concat(
           iso.rows.map((r) => "Fw : " + cell(r.weldLabel) + " | " + cell(inchText(r.inch)) + " | " + cell(r.from + " + " + r.to))

@@ -817,3 +817,78 @@ body {
 
 /* faded examples inside the boxes */
 .fbox.ph::after { content: attr(data-ph); color: #C3CCC7; font-weight: 700; }
+
+/* weld row: number | C1 C2 S | diameter, and the spool pair on the same columns */
+/* the weld row and the spool row share one grid, so every box lines up */
+.grid2 { grid-template-columns: 1fr 1fr; gap: 22px; align-items: end; }
+.spair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  align-items: center;
+  width: 100%;
+  position: relative;
+}
+.spair .fbox { width: 100%; }
+.plus { position: absolute; left: 50%; transform: translateX(-50%); }
+
+/* the type chip inside the weld number box */
+.sfxchip {
+  flex: 0 0 auto;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--soft);
+  color: #6D7B74;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.sfxchip.set { background: var(--green); border-color: var(--green); color: #fff; }
+.sfxchip:disabled { opacity: .45; }
+
+/* the same chip on a day-log row */
+.row-weld-cell { display: flex; align-items: center; gap: 4px; }
+.row-sfx {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: #6D7B74;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.row-sfx.set { background: var(--green); color: #fff; }
+
+.spoolrow { align-items: stretch; }
+
+.grid2 > *, .spair > * { min-width: 0; }
+
+/* the type menu: three small choices in a row under the weld box */
+#sfxResults {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  justify-content: flex-start;
+}
+#sfxResults .result {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 54px;
+  min-height: 38px;
+  padding: 0 12px;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+#sfxResults .result .r-tp { font-size: 13px; font-weight: 700; color: var(--ink); }
+#sfxResults .result.picked { background: var(--green); border-color: var(--green); }
+#sfxResults .result.picked .r-tp { color: #fff; }

@@ -48,25 +48,36 @@
           <div class="fbox">
             <input id="weldInput" class="ltr" type="search" inputmode="numeric" autocomplete="off"
                    spellcheck="false" placeholder="187">
-            <span class="tag" id="resType" hidden>C1</span>
+            <button class="sfxchip" id="sfxChip" type="button" disabled>FW</button>
           </div>
         </div>
-        <button class="f pick" id="inchBtn" type="button">
+        <div class="f">
           <span class="cap">القطر</span>
-          <span class="fbox ltr ph" id="inchVal" data-ph='10"'></span>
-        </button>
+          <div class="fbox">
+            <input id="inchInput" class="ltr" type="text" inputmode="decimal" autocomplete="off"
+                   spellcheck="false" placeholder='10"'>
+          </div>
+        </div>
       </div>
+
+      <div class="results" id="sfxResults" hidden></div>
 
       <div class="spoolrow">
         <span class="cap">رقم الاسبولة</span>
         <div class="spair">
           <div class="f">
-            <span class="fbox ltr ph" id="spoolFrom" data-ph="SP001"></span>
+            <div class="fbox">
+              <input id="spoolFrom" class="ltr" type="text" autocomplete="off" autocapitalize="characters"
+                     spellcheck="false" placeholder="SP001">
+            </div>
           </div>
           <span class="plus">+</span>
-          <button class="f pick" id="resSpoolBtn" type="button">
-            <span class="fbox ltr ph" id="spoolTo" data-ph="SP002"></span>
-          </button>
+          <div class="f">
+            <div class="fbox">
+              <input id="spoolTo" class="ltr" type="text" autocomplete="off" autocapitalize="characters"
+                     spellcheck="false" placeholder="SP002">
+            </div>
+          </div>
         </div>
       </div>
       <div class="results" id="weldResults" hidden></div>

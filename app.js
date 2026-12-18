@@ -17,16 +17,16 @@
      fitter drops on the Files screen. */
   const DEMO = {
     welds: [
-      { iso: "1B03A02-FLO-1B03618711", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75", tp: "03198" },
-      { iso: "1B03A07-INA-1B03051320", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03193" },
-      { iso: "1B03A07-INA-1B03051320", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2", tp: "03193" }
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A07-INA-1B03051320-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03193" },
+      { iso: "1B03A07-INA-1B03051320-0002", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2", tp: "03193" }
     ]
   };
 
@@ -150,6 +150,19 @@
     },
 
     iso(iso) { return this.byIso.get(String(iso || "").trim()) || null; },
+
+    /* One entry per test pack: its label plus the ISOs that carry it. */
+    tps() {
+      const map = new Map();
+      for (const item of this.isos) {
+        const tp = String(item.tp || "").trim().replace(/^0+(?=\d)/, "");
+        if (!tp) continue;
+        let g = map.get(tp);
+        if (!g) { g = { tp: tp, label: tpLabel(item.tp, item.iso), isos: [] }; map.set(tp, g); }
+        g.isos.push(item.iso);
+      }
+      return [...map.values()].sort((a, b) => a.tp.localeCompare(b.tp, "en", { numeric: true }));
+    },
 
     setTpMap(map) {
       localStorage.setItem("fitup.tp", JSON.stringify(map || {}));
@@ -379,6 +392,40 @@
     $("welderVal").textContent = welder() || "—";
   }
 
+  function tpDigitsOf(v) {
+    return ((String(v || "").match(/(\d+)\s*$/) || [])[1] || "").replace(/^0+(?=\d)/, "");
+  }
+
+  function hideTpResults() {
+    const box = $("tpResults");
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  /* The test pack box lists the packs that match what he is typing. */
+  function renderTpResults(fragment) {
+    const box = $("tpResults");
+    const q = tpDigitsOf(fragment);
+    if (!q) { hideTpResults(); return; }
+    const found = Data.tps()
+      .filter((t) => t.tp.startsWith(q) || t.tp.includes(q))
+      .slice(0, 8);
+    box.hidden = false;
+    if (!found.length) {
+      box.innerHTML = '<div class="results-empty">مفيش تست باك بالرقم <b class="ltr">' + esc(q) + "</b></div>";
+      return;
+    }
+    box.innerHTML = found
+      .map(
+        (t) =>
+          '<button class="result" type="button" data-tp="' + esc(t.tp) + '">' +
+            '<span class="r-tp ltr">' + esc(t.label) + "</span>" +
+            '<span class="r-meta">' + (t.isos.length === 1 ? "أيزو واحد" : t.isos.length + " أيزو") + "</span>" +
+          "</button>"
+      )
+      .join("");
+  }
+
   function hideIsoResults() {
     const box = $("isoResults");
     box.hidden = true;
@@ -388,7 +435,7 @@
   function renderIsoResults(fragment) {
     const box = $("isoResults");
     const q = String(fragment || "").trim();
-    if (!q && !state.tpQuery) { box.hidden = true; box.innerHTML = ""; return; }
+    if (!q) { box.hidden = true; box.innerHTML = ""; return; }
     let found = Data.find(q, state.tpQuery);
     /* a typed ISO that lives in another test pack still has to turn up */
     if (!found.length && state.tpQuery) found = Data.find(q, "");
@@ -455,8 +502,12 @@
       else if (!state.tpQuery) tpEl.value = "";
     }
 
-    $("spoolFrom").textContent = w && state.spoolFrom ? state.spoolFrom : "—";
-    $("spoolTo").textContent = w && state.spoolTo ? state.spoolTo : "—";
+    const sfEl = $("spoolFrom");
+    const stEl = $("spoolTo");
+    sfEl.textContent = w && state.spoolFrom ? state.spoolFrom : "";
+    sfEl.classList.toggle("ph", !(w && state.spoolFrom));
+    stEl.textContent = w && state.spoolTo ? state.spoolTo : "";
+    stEl.classList.toggle("ph", !(w && state.spoolTo));
     $("resSpoolBtn").classList.toggle("need", !!(w && !state.spoolTo));
     $("resSpoolBtn").disabled = !w;
 
@@ -468,7 +519,9 @@
       $("resType").hidden = true;
     }
 
-    $("inchVal").textContent = state.inch ? inchText(state.inch) : "—";
+    const inchEl = $("inchVal");
+    inchEl.textContent = state.inch ? inchText(state.inch) : "";
+    inchEl.classList.toggle("ph", !state.inch);
 
     const dup = !!(w && alreadyAdded(state.iso, w.weld));
     $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
@@ -628,7 +681,7 @@
 
   function chooseIso(iso) {
     state.iso = String(iso || "").trim();
-    state.tpQuery = String(((Data.iso(state.iso) || {}).tp) || "").trim().replace(/^0+(?=\d)/, "");
+    state.tpQuery = String(((Data.iso(state.iso) || {}).tp) || "").replace(/^0+(?=\d)/, "");
     state.weld = null;
     state.spoolFrom = "";
     state.spoolTo = "";
@@ -724,8 +777,9 @@
     return String(last).split("-")[0] || "";
   }
 
-  /* ISO shape: <sub area>-<service>-<drawing>, e.g. 1B03A07-INA-1B03051320.
-     The service code is the second segment. */
+  /* ISO shape: <sub area>-<service>-<drawing>-<subline>, e.g.
+     1B03A07-INA-1B03051320-0002. The app always shows the whole number,
+     subline included; only the service code and the area are read off it. */
   function serviceOf(iso) {
     const parts = String(iso || "").split("-");
     const code = parts.length >= 3 ? parts[1] : "";
@@ -791,13 +845,14 @@
     /* Table image, left to right: TP Number | Iso | Fw | inch | Spool.
        Nested: one test pack block, and inside it one ISO block per ISO -
        both the TP number and the ISO are shown once and span their welds.
-       The fitter's ID stays on the card. */
+       The header carries the fitter's ID on the left, the date in the
+       centre and the title on the right. */
     const dpr = 2;
     const pad = 24;
     const headH = 88;
     const colH = 46;
     const rowH = 48;
-    const footH = 72;
+    const footH = 0; /* the ID moved into the header, so the card ends on the table */
     const tpGap = 12;
     const isoGap = 3;
 
@@ -853,17 +908,26 @@
     ctx.fillStyle = "#FAF6EC";
     ctx.fillRect(0, 0, W, H);
 
-    // header
+    // header: fitter's ID on the left, date in the centre, title on the right
     ctx.fillStyle = "#1E6B4F";
     ctx.fillRect(0, 0, W, headH);
+
     ctx.direction = "rtl";
     ctx.textAlign = "right";
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "700 30px Cairo, sans-serif";
-    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2 - 10);
+    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2);
+
+    ctx.direction = "ltr";
+    ctx.textAlign = "center";
     ctx.font = "400 19px Cairo, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,.82)";
-    ctx.fillText(fmtDate(new Date()), W - pad, headH / 2 + 24);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.fillText(fmtDate(new Date()), W / 2, headH / 2);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 23px Cairo, sans-serif";
+    ctx.fillText("ID: " + (welder() || "\u2014"), pad, headH / 2);
 
     // column anchors, left to right
     let x = pad;
@@ -966,16 +1030,6 @@
     ctx.fillRect(pad, bodyTop, tableW, 1);
     ctx.fillRect(pad, bodyBot - 1, tableW, 1);
 
-    // footer: the fitter's ID
-    const fy = H - footH;
-    ctx.fillStyle = "#F3EDDF";
-    ctx.fillRect(0, fy, W, footH);
-    ctx.direction = "rtl";
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#1D2A23";
-    ctx.font = "700 24px Cairo, sans-serif";
-    ctx.fillText("ID: " + (welder() || "—"), W - pad, fy + footH / 2);
-
     return canvas.toDataURL("image/png");
   }
 
@@ -1040,20 +1094,48 @@
        an ISO is open corrects that ISO's test pack for good. */
     const tpInput = $("tpInput");
     let tpDebounce = null;
-    const tpDigits = (v) => (String(v || "").match(/(\d+)\s*$/) || [])[1] || "";
 
     tpInput.addEventListener("input", () => {
       clearTimeout(tpDebounce);
       tpDebounce = setTimeout(() => {
-        state.tpQuery = tpDigits(tpInput.value).replace(/^0+(?=\d)/, "");
-        if (state.iso) hideIsoResults();
-        else renderIsoResults($("isoInput").value);
+        state.tpQuery = tpDigitsOf(tpInput.value);
+        renderTpResults(tpInput.value);
       }, 90);
     });
 
+    const pickTp = (target) => {
+      const btn = target.closest("[data-tp]");
+      if (!btn) return;
+      const tp = btn.dataset.tp;
+      const pack = Data.tps().find((t) => t.tp === tp);
+      state.tpQuery = tp;
+      tpInput.value = pack ? pack.label : tp;
+      hideTpResults();
+      tpInput.blur();
+      const openTp = state.iso ? String((Data.iso(state.iso) || {}).tp || "").replace(/^0+(?=\d)/, "") : "";
+      if (openTp && !openTp.startsWith(tp)) {
+        state.iso = "";
+        state.weld = null;
+        state.spoolFrom = "";
+        state.spoolTo = "";
+        state.inch = "";
+        $("isoInput").value = "";
+        $("weldInput").value = "";
+        hideIsoResults();
+        $("weldResults").hidden = true;
+        $("weldResults").innerHTML = "";
+      }
+      renderFields();
+    };
+
+    /* mousedown lands before the input's blur hides the list */
+    $("tpResults").addEventListener("mousedown", (e) => pickTp(e.target));
+    $("tpResults").addEventListener("click", (e) => pickTp(e.target));
+
     tpInput.addEventListener("change", () => {
-      const digits = tpDigits(tpInput.value);
-      state.tpQuery = digits.replace(/^0+(?=\d)/, "");
+      const digits = tpDigitsOf(tpInput.value);
+      state.tpQuery = digits;
+      hideTpResults();
       if (state.iso && digits) {
         const map = Object.assign({}, Data.tpMap || {});
         map[state.iso] = digits;
@@ -1065,10 +1147,7 @@
       renderToday();
     });
 
-    tpInput.addEventListener("focus", () => {
-      if (state.iso) return;
-      renderIsoResults($("isoInput").value);
-    });
+    tpInput.addEventListener("focus", () => renderTpResults(tpInput.value));
 
     const isoInput = $("isoInput");
     let isoDebounce = null;

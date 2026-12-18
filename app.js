@@ -1409,6 +1409,38 @@
     syncKb();
   }
 
+  /* a small × inside each entry box, shown while he is in the field and there
+     is something to clear: one tap empties it instead of holding backspace */
+  function wireClear() {
+    document.querySelectorAll(".card.entry .fbox input").forEach((input) => {
+      const box = input.closest(".fbox");
+      const chip = box.querySelector(".sfxchip");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "clr";
+      btn.setAttribute("aria-label", "مسح");
+      btn.textContent = "×";
+      btn.hidden = true;
+      if (chip) box.insertBefore(btn, chip);
+      else box.appendChild(btn);
+
+      const sync = () => {
+        btn.hidden = !(document.activeElement === input && input.value.trim() !== "");
+      };
+      input.addEventListener("input", sync);
+      input.addEventListener("focus", sync);
+      input.addEventListener("blur", () => setTimeout(sync, 60));
+      btn.addEventListener("pointerdown", (e) => e.preventDefault());
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        sync();
+      });
+    });
+  }
+
   function wireKeyboard() {
     document.addEventListener("focusin", (e) => {
       if (!isField(e.target)) return;
@@ -1436,6 +1468,7 @@
     Data.load();
     loadToday();
     wire();
+    wireClear();
     wireKeyboard();
     renderChip();
     renderFields();

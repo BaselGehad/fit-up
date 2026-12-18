@@ -112,28 +112,29 @@
       return out.slice(0, 8).map((r) => r.item);
     },
 
-    /* Weld number search across the whole dump. Numbers compare by value,
-       so 7 finds 007, 7, 070 and 187; exact matches come first. */
+    /* Weld number search across the whole dump. A typed number matches both
+       as text (so 00 finds 001) and by value (so 7 finds 007 and 187); exact
+       matches come first, then prefixes, then anything containing it. */
     search(q) {
       const raw = String(q || "").trim().replace(/\s+/g, "");
       if (!raw) return [];
+      const rawUp = raw.toUpperCase();
       const num = /^\d+$/.test(raw) ? String(parseInt(raw, 10)) : null;
       const scored = [];
       for (const w of this.welds) {
         const n = String(w.weld || "").replace(/C1$/i, "").trim();
         if (!n) continue;
+        const nUp = n.toUpperCase();
         const nnum = /^\d+$/.test(n) ? String(parseInt(n, 10)) : null;
         let rank = -1;
+        const take = (r) => { if (r >= 0 && (rank === -1 || r < rank)) rank = r; };
+        if (nUp === rawUp) take(0);
+        else if (nUp.startsWith(rawUp)) take(1);
+        else if (nUp.includes(rawUp)) take(2);
         if (num && nnum) {
-          if (nnum === num) rank = 0;
-          else if (nnum.startsWith(num)) rank = 1;
-          else if (nnum.includes(num)) rank = 2;
-        } else {
-          const N = n.toUpperCase();
-          const R = raw.toUpperCase();
-          if (N === R) rank = 0;
-          else if (N.startsWith(R)) rank = 1;
-          else if (N.includes(R)) rank = 2;
+          if (nnum === num) take(0);
+          else if (nnum.startsWith(num)) take(1);
+          else if (nnum.includes(num)) take(2);
         }
         if (rank >= 0) scored.push({ w, rank });
       }

@@ -1,0 +1,867 @@
+/* Fit-Up — weld production log
+   Single-page app. No build step, no dependencies, works offline.
+
+   Data layer seam: everything below the "DATA" line only knows about
+   { welds: [...], spools: [...] } flat rows — the same shape the CSV
+   columns carry. Swap sample.js for the real B03 exports from the Files
+   screen and nothing else changes. */
+
+(function () {
+  "use strict";
+
+  /* =====================================================================
+     DATA
+     ===================================================================== */
+
+  /* Demo rows, only so the flow can be clicked through before real files
+     are loaded. Invented — never project data. Replaced by whatever the
+     fitter drops on the Files screen. */
+  const DEMO = {
+    welds: [
+      { iso: "1B03A02-FLO-1B03618711", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1" },
+      { iso: "1B03A02-FLO-1B03618711", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1" },
+      { iso: "1B03A02-FLO-1B03618716", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75" },
+      { iso: "1B03A07-INA-1B03051320", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2" },
+      { iso: "1B03A07-INA-1B03051320", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2" }
+    ]
+  };
+
+  const Data = {
+    rows: null,
+    mode: "sample",
+    isos: [],
+    byIso: new Map(),
+
+    load() {
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
+      if (stored && stored.welds && stored.welds.length) {
+        this.rows = stored;
+        this.mode = "files";
+      } else {
+        this.rows = DEMO;
+        this.mode = "sample";
+      }
+      this.build();
+    },
+
+    build() {
+      const map = new Map();
+      const get = (iso) => {
+        const key = String(iso || "").trim();
+        if (!map.has(key)) map.set(key, { iso: key, welds: [], spools: [] });
+        return map.get(key);
+      };
+
+      /* Weld Dump only: every spool of an ISO is a spool one of its welds
+         sits on or joins to, and carries that weld's size. */
+      const addSpool = (item, no, size) => {
+        const spool = String(no || "").trim();
+        if (!spool) return;
+        if (item.spools.some((x) => x.spool === spool)) return;
+        item.spools.push({ iso: item.iso, spool: spool, size: String(size || "") });
+      };
+
+      const all = (this.rows.welds || []).concat(extraWelds());
+      for (const w of all) {
+        if (!w.iso) continue;
+        const item = get(w.iso);
+        item.welds.push(w);
+        addSpool(item, w.spool, w.size);
+        addSpool(item, w.join, w.size);
+      }
+      for (const item of map.values()) {
+        item.spools.sort((a, b) => a.spool.localeCompare(b.spool, "en", { numeric: true }));
+        item.welds.sort((a, b) => String(a.weld).localeCompare(String(b.weld), "en", { numeric: true }));
+      }
+
+      this.isos = [...map.values()]
+        .filter((x) => x.iso && (x.welds.length || x.spools.length))
+        .sort((a, b) => a.iso.localeCompare(b.iso));
+
+      this.byIso = new Map(this.isos.map((x) => [x.iso, x]));
+    },
+
+    find(fragment) {
+      const q = String(fragment || "").replace(/\s+/g, "").toUpperCase();
+      if (!q) return [];
+      const out = [];
+      for (const item of this.isos) {
+        const iso = item.iso.toUpperCase();
+        const at = iso.indexOf(q);
+        if (at !== -1) out.push({ item, at, len: q.length });
+        if (out.length >= 40) break;
+      }
+      // ISO that starts with the fragment first, then shortest
+      out.sort((a, b) => a.at - b.at || a.item.iso.length - b.item.iso.length);
+      return out.slice(0, 8).map((r) => r.item);
+    },
+
+    iso(iso) { return this.byIso.get(String(iso || "").trim()) || null; },
+
+    setFiles(welds) {
+      localStorage.setItem("fitup.data", JSON.stringify({ welds: welds, savedAt: Date.now() }));
+      this.load();
+    },
+
+    clearFiles() {
+      localStorage.removeItem("fitup.data");
+      this.load();
+    },
+
+    spoolsOf(iso) {
+      const item = this.iso(iso);
+      return item ? item.spools.slice() : [];
+    },
+
+    spoolSize(iso, spool) {
+      const item = this.iso(iso);
+      if (!item) return "";
+      const found = item.spools.find((s) => s.spool === spool);
+      return found ? String(found.size || "") : "";
+    }
+  };
+
+  /* CSV → rows. Headers are matched loosely so a real dump with long
+     column names still loads: "ISO Number", "Spool No.", "Weld No.",
+     "Weld Type", "Size" / "Dia Inch". */
+  const COLMAP = {
+    iso: ["isonumber", "isono", "iso", "isonumber", "iso num", "رقم الايزو"],
+    spool: ["spoolno", "spoolnumber", "spool", "spoolno.", "spool #"],
+    weld: ["weldno", "weldnumber", "weld", "weldno.", "weld #"],
+    type: ["weldtype", "type", "shopfield", "shop or field"],
+    size: ["size", "diainch", "dia", "inch", "sizeinch", "diameter"]
+  };
+
+  function normKey(s) {
+    return String(s || "").toLowerCase().replace(/[\s._\-/\\()]+/g, "").trim();
+  }
+
+  function splitCsvLine(line) {
+    const out = [];
+    let cur = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cur += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === "," || ch === ";" || ch === "\t") { out.push(cur); cur = ""; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  function parseCsv(text) {
+    const lines = String(text).replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+    if (!lines.length) return [];
+    const header = splitCsvLine(lines[0]).map(normKey);
+    const idx = {};
+    for (const field of Object.keys(COLMAP)) {
+      idx[field] = header.findIndex((h) => COLMAP[field].includes(h));
+    }
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cells = splitCsvLine(lines[i]);
+      const row = {};
+      for (const field of Object.keys(idx)) {
+        row[field] = idx[field] === -1 ? "" : String(cells[idx[field]] || "").trim();
+      }
+      if (row.iso) rows.push(row);
+    }
+    return { rows, header: lines[0] };
+  }
+
+  /* =====================================================================
+     STATE
+     ===================================================================== */
+
+  const state = {
+    iso: null,
+    weld: null,
+    c1: false,
+    spoolFrom: "",
+    spoolTo: "",
+    inch: "",
+    today: []
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const todayKey = () => {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  };
+
+  const fmtDate = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+
+  const INCH_LABEL = { "1": '1"', "2": '2"', "0.75": '3/4"' };
+  const inchText = (v) => INCH_LABEL[String(v)] || String(v) + '"';
+
+  function welder() { return localStorage.getItem("fitup.welder") || ""; }
+  function setWelder(v) { localStorage.setItem("fitup.welder", v); }
+
+  function extraWelds() {
+    try { return JSON.parse(localStorage.getItem("fitup.extraWelds") || "[]"); } catch (e) { return []; }
+  }
+  function addExtraWeld(w) {
+    const all = extraWelds();
+    all.push(w);
+    localStorage.setItem("fitup.extraWelds", JSON.stringify(all));
+  }
+
+  function loadToday() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("fitup.today") || "null");
+      if (saved && saved.date === todayKey()) state.today = saved.rows || [];
+      else state.today = [];
+    } catch (e) { state.today = []; }
+  }
+  function saveToday() {
+    localStorage.setItem("fitup.today", JSON.stringify({ date: todayKey(), rows: state.today }));
+  }
+
+  /* =====================================================================
+     RENDER
+     ===================================================================== */
+
+  function renderMode() {
+    const note = $("demoNote");
+    note.hidden = Data.mode !== "sample";
+  }
+
+  function renderChip() {
+    const w = welder();
+    $("welderVal").textContent = w || "—";
+  }
+
+  function renderDateline() {
+    const d = new Date();
+    const days = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    $("dateline").textContent = days[d.getDay()] + " · " + fmtDate(d);
+  }
+
+  function renderIsoResults(fragment) {
+    const box = $("isoResults");
+    const q = String(fragment || "").trim();
+    if (!q) { box.hidden = true; box.innerHTML = ""; return; }
+    const found = Data.find(q);
+    box.hidden = false;
+    if (!found.length) {
+      box.innerHTML = '<div class="results-empty">مفيش أيزو فيه ' + esc(q) + "</div>";
+      return;
+    }
+    box.innerHTML = found
+      .map((item) => {
+        const up = item.iso.toUpperCase();
+        const at = up.indexOf(q.toUpperCase());
+        const marked = at === -1 ? esc(item.iso)
+          : esc(item.iso.slice(0, at)) + "<mark>" + esc(item.iso.slice(at, at + q.length)) + "</mark>" + esc(item.iso.slice(at + q.length));
+        return (
+          '<button class="result" type="button" data-iso="' + esc(item.iso) + '">' +
+            '<span class="r-iso ltr">' + marked + "</span>" +
+            '<span class="r-meta">' + item.welds.length + " لحام</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  function renderChosen() {
+    const chosen = $("isoChosen");
+    const weldBlock = $("weldBlock");
+    const spoolBlock = $("spoolBlock");
+    const inchBlock = $("inchBlock");
+
+    if (!state.iso) {
+      chosen.hidden = true;
+      weldBlock.hidden = true;
+      spoolBlock.hidden = true;
+      inchBlock.hidden = true;
+      $("addBtn").disabled = true;
+      return;
+    }
+
+    chosen.hidden = false;
+    $("chosenIso").textContent = state.iso;
+    const item = Data.iso(state.iso);
+    $("weldCount").textContent = item ? item.welds.length : 0;
+
+    weldBlock.hidden = false;
+    $("weldVal").textContent = state.weld ? weldLabel(state.weld) : "اختر اللحام";
+    const typeTag = $("weldType");
+    if (state.weld) {
+      typeTag.hidden = false;
+      typeTag.textContent = state.weld.type === "field" ? "فيلد" : "شوب";
+      typeTag.className = "tag " + (state.weld.type === "field" ? "tag-field" : "tag-shop");
+      $("c1Tag").hidden = false;
+      $("c1Tag").className = "tag tag-c1" + (state.c1 ? "" : " tag-off");
+    } else {
+      typeTag.hidden = true;
+      $("c1Tag").hidden = true;
+    }
+
+    spoolBlock.hidden = !state.weld;
+    inchBlock.hidden = !state.weld;
+
+    $("spoolFrom").textContent = state.spoolFrom || "—";
+    $("spoolTo").textContent = state.spoolTo || "اختر";
+    $("spoolToBtn").classList.toggle("filled", !!state.spoolTo);
+
+    for (const btn of document.querySelectorAll(".inch")) {
+      btn.classList.toggle("on", btn.dataset.inch === String(state.inch));
+    }
+
+    $("addBtn").disabled = !(state.iso && state.weld && state.spoolTo && state.inch);
+  }
+
+  function weldLabel(weld) {
+    if (!weld) return "";
+    const base = String(weld.weld || "");
+    const hasC1 = /C1$/i.test(base);
+    if (state.c1 && !hasC1) return base + "C1";
+    return base;
+  }
+
+  function renderToday() {
+    const list = $("todayList");
+    const meta = $("todayMeta");
+    const n = state.today.length;
+    const total = state.today.reduce((sum, r) => sum + Number(r.inch || 0), 0);
+
+    if (!n) {
+      meta.textContent = "لا يوجد لحامات";
+      list.innerHTML = '<li class="empty">أضف أول لحام</li>';
+    } else {
+      meta.textContent = n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " بوصة";
+      list.innerHTML = state.today
+        .map(
+          (r, i) =>
+            '<li class="row">' +
+              '<span class="row-weld ltr">' + esc(r.weldLabel) + "</span>" +
+              '<span class="row-mid">' +
+                '<span class="row-spool ltr">' + esc(r.from) + " → " + esc(r.to) + "</span>" +
+                '<span class="row-iso ltr">' + esc(r.iso) + "</span>" +
+              "</span>" +
+              '<span class="row-inch ltr">' + inchText(r.inch) + "</span>" +
+              '<button class="row-del" type="button" data-del="' + i + '" aria-label="حذف">×</button>' +
+            "</li>"
+        )
+        .join("");
+    }
+    $("todayDate").textContent = fmtDate(new Date());
+    $("copyBtn").disabled = !n;
+    $("exportBtn").disabled = !n;
+  }
+
+  function fmtInch(n) {
+    return (Math.round(n * 100) / 100).toString();
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  /* =====================================================================
+     SHEETS
+     ===================================================================== */
+
+  function openSheet(title, html) {
+    $("sheetTitle").textContent = title;
+    $("sheetBody").innerHTML = html;
+    $("sheet").hidden = false;
+    $("scrim").hidden = false;
+  }
+  function closeSheet() {
+    $("sheet").hidden = true;
+    $("scrim").hidden = true;
+    $("sheetBody").innerHTML = "";
+  }
+
+  function openWeldSheet() {
+    const item = Data.iso(state.iso);
+    if (!item) return;
+    const rows = item.welds
+      .map((w) => {
+        const label = String(w.weld) + (/C1$/i.test(String(w.weld)) ? "" : "");
+        const typeTxt = w.type === "field" ? "فيلد" : "شوب";
+        return (
+          '<button class="pick-row" type="button" data-weld="' + esc(w.weld) + '">' +
+            '<span class="pick-main">' +
+              '<span class="row-weld ltr">' + esc(label) + "</span>" +
+              '<span class="pick-sub ltr">' + esc(w.spool) + (w.join ? " → " + esc(w.join) : "") + "</span>" +
+            "</span>" +
+            '<span class="pick-right">' +
+              '<span class="tag ' + (w.type === "field" ? "tag-field" : "tag-shop") + '">' + typeTxt + "</span>" +
+              '<span class="row-inch ltr">' + inchText(w.size) + "</span>" +
+            "</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+
+    openSheet(
+      "لحامات الأيزو · " + item.welds.length,
+      rows +
+        '<div class="sheet-form">' +
+          '<input class="input ltr" id="newWeldNo" inputmode="numeric" placeholder="رقم لحام جديد" autocomplete="off">' +
+          '<button class="btn btn-ghost" id="newWeldBtn" type="button">إضافة لحام</button>' +
+        "</div>" +
+        '<div class="sheet-note">لحام جديد بيتحفظ على الجهاز ويفضل موجود.</div>'
+    );
+
+    $("newWeldBtn").addEventListener("click", () => {
+      const no = ($("newWeldNo").value || "").trim();
+      if (!no) return;
+      const spools = Data.spoolsOf(state.iso);
+      const weld = { iso: state.iso, weld: no, type: "shop", spool: spools[0] ? spools[0].spool : "", join: spools[1] ? spools[1].spool : "", size: spools[0] ? spools[0].size : "1" };
+      addExtraWeld(weld);
+      Data.build();
+      chooseWeld(weld);
+      closeSheet();
+      toast("تمت إضافة اللحام");
+    });
+  }
+
+  function openSpoolSheet() {
+    const spools = Data.spoolsOf(state.iso);
+    if (!spools.length) { toast("مفيش اسبولات للأيزو ده"); return; }
+    const rows = spools
+      .map((s) => {
+        const isFrom = s.spool === state.spoolFrom;
+        return (
+          '<button class="pick-row" type="button" data-spool="' + esc(s.spool) + '"' + (isFrom ? " disabled" : "") + ">" +
+            '<span class="pick-main"><span class="row-spool ltr">' + esc(s.spool) + "</span>" +
+              (isFrom ? '<span class="pick-sub">نفس اسبول اللحام</span>' : "") + "</span>" +
+            '<span class="row-inch ltr">' + inchText(s.size) + "</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+    openSheet("اختر Spool", rows);
+  }
+
+  function openWelderSheet() {
+    openSheet(
+      "بيانات البراد",
+      '<div class="sheet-form">' +
+        '<label class="lbl" for="welderInput">رقم الآي دي</label>' +
+        '<input class="input ltr" id="welderInput" inputmode="numeric" placeholder="4471" value="' + esc(welder()) + '" autocomplete="off">' +
+        '<button class="btn btn-primary" id="welderSave" type="button">حفظ</button>' +
+      "</div>" +
+      '<div class="sheet-note">الرقم بيتحفظ على الموبايل ومش هيتكتب تاني.</div>'
+    );
+    $("welderInput").focus();
+    $("welderSave").addEventListener("click", () => {
+      const v = ($("welderInput").value || "").trim();
+      setWelder(v);
+      renderChip();
+      closeSheet();
+    });
+  }
+
+  function openFilesSheet() {
+    const welds = Data.rows && Data.rows.welds ? Data.rows.welds.length : 0;
+    const modeText = Data.mode === "files"
+      ? "بيانات محفوظة على الموبايل · " + Data.isos.length + " أيزو"
+      : "بيانات تجريبية · " + Data.isos.length + " أيزو";
+
+    openSheet(
+      "ملف اللحامات",
+      '<div class="sheet-note">حمّل ملف اللحامات (Weld Dump) مرة واحدة. بيتحفظ على الموبايل ومش بيتبعت لأي مكان.</div>' +
+        '<div class="file-drop" id="dropWelds"><span>Weld Dump</span><small>CSV · اضغط أو اسحب الملف هنا</small></div>' +
+        '<div class="file-state"><span id="weldsState">' + welds + " لحام</span></div>" +
+        '<div class="sheet-note" id="filesMode" style="margin-top:14px">' + modeText + "</div>" +
+        (Data.mode === "files" ? '<button class="btn btn-ghost" id="clearData" type="button">مسح الملف والرجوع للتجريبي</button>' : "")
+    );
+
+    const drop = $("dropWelds");
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".csv,text/csv";
+    input.style.display = "none";
+    document.body.appendChild(input);
+
+    drop.addEventListener("click", () => input.click());
+    ["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", (e) => {
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) readFile(file);
+    });
+    input.addEventListener("change", () => {
+      if (input.files && input.files[0]) readFile(input.files[0]);
+    });
+
+    function readFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseCsv(reader.result);
+        if (!parsed.rows || !parsed.rows.length) {
+          toast("الملف مفيهوش صفوف");
+          return;
+        }
+        Data.setFiles(parsed.rows);
+        $("weldsState").textContent = parsed.rows.length + " لحام";
+        $("filesMode").textContent = "بيانات محفوظة على الموبايل · " + Data.isos.length + " أيزو";
+        renderMode();
+        toast("تم تحميل " + parsed.rows.length + " صف");
+        resetFlow();
+        renderChosen();
+        renderToday();
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    const clear = $("clearData");
+    if (clear) clear.addEventListener("click", () => {
+      Data.clearFiles();
+      closeSheet();
+      resetFlow();
+      renderChosen();
+      renderMode();
+      toast("رجعنا للبيانات التجريبية");
+    });
+  }
+
+  /* =====================================================================
+     FLOW
+     ===================================================================== */
+
+  function chooseIso(iso) {
+    state.iso = iso;
+    state.weld = null;
+    state.c1 = false;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    $("isoInput").value = "";
+    $("isoResults").hidden = true;
+    renderChosen();
+  }
+
+  function chooseWeld(weld) {
+    state.weld = weld;
+    state.c1 = !/C1$/i.test(String(weld.weld)) && weld.type !== "field";
+    state.spoolFrom = weld.spool || "";
+    state.spoolTo = "";
+    state.inch = ["1", "2", "0.75"].includes(String(weld.size)) ? String(weld.size) : "1";
+    renderChosen();
+  }
+
+  function resetFlow(keepIso) {
+    state.weld = null;
+    state.c1 = false;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    if (!keepIso) state.iso = null;
+  }
+
+  function addWeld() {
+    if (!state.iso || !state.weld || !state.spoolTo || !state.inch) return;
+    state.today.push({
+      weld: String(state.weld.weld),
+      weldLabel: weldLabel(state.weld),
+      iso: state.iso,
+      from: state.spoolFrom,
+      to: state.spoolTo,
+      inch: String(state.inch),
+      type: state.weld.type,
+      at: Date.now()
+    });
+    saveToday();
+    renderToday();
+    resetFlow(true);
+    renderChosen();
+    toast("تم إضافة اللحام");
+  }
+
+  /* =====================================================================
+     EXPORT
+     ===================================================================== */
+
+  function summaryLines() {
+    const n = state.today.length;
+    const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
+    return { n, total };
+  }
+
+  function subArea() {
+    if (!state.today.length) return "";
+    const first = state.today[0].iso;
+    return first.split("-")[0] || "";
+  }
+
+  function buildText() {
+    const { n, total } = summaryLines();
+    const head = "إنتاج البراد " + (welder() || "—") + " — " + subArea() + " — " + fmtDate(new Date());
+    /* Each cell is wrapped in LRM so Latin values keep their own direction
+       inside the right-to-left row, and WhatsApp shows the columns in the
+       same order as the card image. */
+    const cell = (v) => "\u200E" + v + "\u200E";
+    const header = ["اللحام", "الأيزو", "Spool", "البوصة"].map(cell).join(" | ");
+    const lines = state.today.map((r) =>
+      [r.weldLabel, r.iso, r.from + " → " + r.to, inchText(r.inch)].map(cell).join(" | ")
+    );
+    return [head, "", header, ...lines, "", "الإجمالي: " + n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " بوصة"].join("\n");
+  }
+
+  function buildCard() {
+    const { n, total } = summaryLines();
+    const dpr = 2;
+    const W = 900;
+    const padX = 30;
+    const headH = 96;
+    const colH = 48;
+    const rowH = 52;
+    const footH = 66;
+    const H = headH + colH + Math.max(state.today.length, 1) * rowH + footH;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    // background
+    ctx.fillStyle = "#FAF6EC";
+    ctx.fillRect(0, 0, W, H);
+
+    // header
+    ctx.fillStyle = "#1E6B4F";
+    roundRect(ctx, 0, 0, W, headH, 0);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textBaseline = "middle";
+    ctx.font = "700 26px Cairo, sans-serif";
+    ctx.direction = "rtl";
+    ctx.textAlign = "right";
+    ctx.fillText("إنتاج البراد " + (welder() || "—"), W - padX, 36);
+
+    ctx.font = "400 19px Cairo, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,.86)";
+    ctx.fillText(subArea() + " · " + fmtDate(new Date()), W - padX, 68);
+
+    // columns (RTL: first column at the right)
+    const cols = [
+      { key: "weld", label: "اللحام", w: 150, ltr: true, align: "right" },
+      { key: "iso", label: "الأيزو", w: 340, ltr: true, align: "right" },
+      { key: "spool", label: "Spool", w: 250, ltr: true, align: "right" },
+      { key: "inch", label: "البوصة", w: 130, ltr: true, align: "right" }
+    ];
+
+    // header row
+    ctx.fillStyle = "#E7F0E9";
+    ctx.fillRect(0, headH, W, colH);
+    ctx.fillStyle = "#1E6B4F";
+    ctx.font = "700 18px Cairo, sans-serif";
+    ctx.direction = "rtl";
+    ctx.textAlign = "right";
+
+    let x = W - padX;
+    const colX = cols.map((c) => {
+      const right = x;
+      x -= c.w;
+      return right;
+    });
+    cols.forEach((c, i) => {
+      ctx.fillText(c.label, colX[i], headH + colH / 2);
+    });
+
+    // rows
+    state.today.forEach((r, ri) => {
+      const y = headH + colH + ri * rowH;
+      ctx.fillStyle = ri % 2 ? "#FFFDF7" : "#FFFFFF";
+      ctx.fillRect(0, y, W, rowH);
+      ctx.fillStyle = "#E4DECF";
+      ctx.fillRect(0, y + rowH - 1, W, 1);
+
+      const vals = [r.weldLabel, r.iso, r.from + " → " + r.to, inchText(r.inch)];
+      vals.forEach((v, i) => {
+        ctx.direction = cols[i].ltr ? "ltr" : "rtl";
+        ctx.textAlign = "right";
+        ctx.fillStyle = i === 0 ? "#1D2A23" : "#33413A";
+        ctx.font = (i === 0 ? "700 22px" : "400 18px") + " Cairo, sans-serif";
+        ctx.fillText(v, colX[i], y + rowH / 2);
+      });
+    });
+
+    // footer total
+    const fy = headH + colH + Math.max(state.today.length, 1) * rowH;
+    ctx.fillStyle = "#F3EDDF";
+    ctx.fillRect(0, fy, W, footH);
+    ctx.direction = "rtl";
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#1D2A23";
+    ctx.font = "700 20px Cairo, sans-serif";
+    ctx.fillText("الإجمالي", W - padX, fy + footH / 2);
+    ctx.fillStyle = "#1E6B4F";
+    ctx.fillText(n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " بوصة", W - padX - 110, fy + footH / 2);
+
+    return canvas.toDataURL("image/png");
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function openExport() {
+    if (!state.today.length) return;
+    const img = buildCard();
+    $("exportImg").src = img;
+    $("downloadImg").href = img;
+    $("downloadImg").download = "fit-up-" + todayKey() + ".png";
+    $("exportText").innerHTML = buildText()
+      .split("\n")
+      .map((line) => '<div dir="rtl">' + esc(line) + "</div>")
+      .join("");
+    $("exportModal").hidden = false;
+  }
+
+  async function copyText() {
+    if (!state.today.length) return;
+    const text = buildText();
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("تم النسخ");
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("تم النسخ");
+    }
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 1600);
+  }
+
+  /* =====================================================================
+     WIRING
+     ===================================================================== */
+
+  function wire() {
+    $("welderChip").addEventListener("click", openWelderSheet);
+    $("filesBtn").addEventListener("click", openFilesSheet);
+    $("demoNote").addEventListener("click", openFilesSheet);
+
+    let isoDebounce = null;
+    $("isoInput").addEventListener("input", (e) => {
+      const v = e.target.value;
+      clearTimeout(isoDebounce);
+      isoDebounce = setTimeout(() => renderIsoResults(v), 90);
+    });
+    $("isoInput").addEventListener("focus", (e) => { if (e.target.value.trim()) renderIsoResults(e.target.value); });
+
+    $("isoResults").addEventListener("click", (e) => {
+      const btn = e.target.closest(".result");
+      if (!btn) return;
+      chooseIso(btn.dataset.iso);
+    });
+
+    $("isoClear").addEventListener("click", () => { resetFlow(); renderChosen(); });
+
+    $("openWelds").addEventListener("click", openWeldSheet);
+
+    $("weldPick").addEventListener("click", () => { if (state.iso) openWeldSheet(); });
+
+    $("c1Tag").addEventListener("click", () => {
+      state.c1 = !state.c1;
+      renderChosen();
+    });
+
+    $("spoolToBtn").addEventListener("click", openSpoolSheet);
+
+    $("inches").addEventListener("click", (e) => {
+      const btn = e.target.closest(".inch");
+      if (!btn) return;
+      state.inch = btn.dataset.inch;
+      renderChosen();
+    });
+
+    $("addBtn").addEventListener("click", addWeld);
+
+    $("todayList").addEventListener("click", (e) => {
+      const del = e.target.closest("[data-del]");
+      if (!del) return;
+      state.today.splice(Number(del.dataset.del), 1);
+      saveToday();
+      renderToday();
+    });
+
+    $("copyBtn").addEventListener("click", copyText);
+    $("exportBtn").addEventListener("click", openExport);
+
+    $("exportClose").addEventListener("click", () => { $("exportModal").hidden = true; });
+    $("copyFromModal").addEventListener("click", copyText);
+
+    $("sheetClose").addEventListener("click", closeSheet);
+    $("scrim").addEventListener("click", closeSheet);
+
+    // sheet delegation for weld + spool picks
+    $("sheetBody").addEventListener("click", (e) => {
+      const w = e.target.closest("[data-weld]");
+      if (w) {
+        const item = Data.iso(state.iso);
+        const weld = item.welds.find((x) => String(x.weld) === String(w.dataset.weld));
+        if (weld) { chooseWeld(weld); closeSheet(); }
+        return;
+      }
+      const s = e.target.closest("[data-spool]");
+      if (s) {
+        state.spoolTo = s.dataset.spool;
+        renderChosen();
+        closeSheet();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (!$("exportModal").hidden) { $("exportModal").hidden = true; return; }
+        closeSheet();
+      }
+    });
+  }
+
+  /* =====================================================================
+     BOOT
+     ===================================================================== */
+
+  function boot() {
+    Data.load();
+    loadToday();
+    wire();
+    renderChip();
+    renderDateline();
+    renderMode();
+    renderChosen();
+    renderToday();
+    if (!welder()) setTimeout(openWelderSheet, 350);
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+})();

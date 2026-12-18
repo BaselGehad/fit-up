@@ -705,72 +705,32 @@
   }
 
   function buildCard() {
-    /* The image follows the copy text exactly: one block per test pack
-       (TP Number line, ISO line, one Fw line per weld), ID last. The width
-       is measured from the longest line so the card stays tight on a phone. */
+    /* Table image: one row per weld, columns in the same order and with the
+       same names as the copy text - TP Number, Iso, Fw, inch, Spool - with
+       the fitter's ID kept on the card. */
     const dpr = 2;
-    const pad = 34;
-    const headH = 96;
-    const tpLine = 44;
-    const isoLine = 40;
-    const fwLine = 40;
-    const blockGap = 28;
-    const footH = 88;
+    const pad = 24;
+    const headH = 88;
+    const colH = 46;
+    const rowH = 48;
+    const footH = 72;
 
-    const TP_FONT = "700 30px Cairo, sans-serif";
-    const ISO_FONT = "600 25px Cairo, sans-serif";
-    const FW_FONT = "400 25px Cairo, sans-serif";
-
-    const order = [];
-    const byTp = new Map();
-    for (const r of state.today) {
-      const tp = String(r.tp || "").trim() || "—";
-      let group = byTp.get(tp);
-      if (!group) {
-        group = { tp: tp, isos: [], byIso: new Map() };
-        byTp.set(tp, group);
-        order.push(group);
-      }
-      let iso = group.byIso.get(r.iso);
-      if (!iso) {
-        iso = { iso: r.iso, rows: [] };
-        group.byIso.set(r.iso, iso);
-        group.isos.push(iso);
-      }
-      iso.rows.push(r);
-    }
-
-    const measure = document.createElement("canvas").getContext("2d");
-    let widest = 0;
-    for (const g of order) {
-      measure.font = TP_FONT;
-      widest = Math.max(widest, measure.measureText("TP Number: " + tpLabel(g.tp, g.isos[0] && g.isos[0].iso)).width);
-      for (const iso of g.isos) {
-        measure.font = ISO_FONT;
-        widest = Math.max(widest, measure.measureText("Iso : " + iso.iso).width);
-        measure.font = FW_FONT;
-        for (const r of iso.rows) {
-          widest = Math.max(widest, measure.measureText("Fw : " + r.weldLabel + " | " + inchText(r.inch) + " | " + r.from + " + " + r.to).width);
-        }
-      }
-    }
-    measure.font = "700 26px Cairo, sans-serif";
-    widest = Math.max(widest, measure.measureText("ID: " + (welder() || "—")).width);
-    const W = Math.max(560, Math.min(980, Math.ceil(widest) + pad * 2 + 8));
-
-    let bodyH = 0;
-    for (const g of order) {
-      bodyH += tpLine;
-      for (const iso of g.isos) bodyH += isoLine + iso.rows.length * fwLine;
-      bodyH += blockGap;
-    }
-    const H = headH + bodyH + footH;
+    const cols = [
+      { key: "tp", label: "TP Number", w: 212, font: "600 20px Cairo, sans-serif" },
+      { key: "iso", label: "Iso", w: 322, font: "400 20px Cairo, sans-serif" },
+      { key: "fw", label: "Fw", w: 112, font: "700 21px Cairo, sans-serif" },
+      { key: "inch", label: "inch", w: 88, font: "400 20px Cairo, sans-serif" },
+      { key: "spool", label: "Spool", w: 214, font: "400 20px Cairo, sans-serif" }
+    ];
+    const W = pad * 2 + cols.reduce((sum, c) => sum + c.w, 0);
+    const H = headH + colH + Math.max(state.today.length, 1) * rowH + footH;
 
     const canvas = document.createElement("canvas");
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     const ctx = canvas.getContext("2d");
     ctx.scale(dpr, dpr);
+    ctx.textBaseline = "middle";
 
     ctx.fillStyle = "#FAF6EC";
     ctx.fillRect(0, 0, W, H);
@@ -778,60 +738,66 @@
     // header
     ctx.fillStyle = "#1E6B4F";
     ctx.fillRect(0, 0, W, headH);
-    ctx.textBaseline = "middle";
     ctx.direction = "rtl";
     ctx.textAlign = "right";
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 32px Cairo, sans-serif";
-    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2 - 12);
-    ctx.font = "400 20px Cairo, sans-serif";
+    ctx.font = "700 30px Cairo, sans-serif";
+    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2 - 10);
+    ctx.font = "400 19px Cairo, sans-serif";
     ctx.fillStyle = "rgba(255,255,255,.82)";
     ctx.fillText(fmtDate(new Date()), W - pad, headH / 2 + 24);
 
-    // body
-    let y = headH;
-    order.forEach((group, gi) => {
-      y += blockGap / 2;
-      if (gi > 0) {
-        ctx.fillStyle = "#E4DECF";
-        ctx.fillRect(pad, y - blockGap / 2, W - pad * 2, 1);
-      }
-
-      ctx.direction = "rtl";
-      ctx.textAlign = "right";
-      ctx.fillStyle = "#1E6B4F";
-      ctx.font = TP_FONT;
-      ctx.fillText("TP Number: " + tpLabel(group.tp, group.isos[0] && group.isos[0].iso), W - pad, y + tpLine / 2);
-      y += tpLine;
-
-      for (const iso of group.isos) {
-        ctx.fillStyle = "#1D2A23";
-        ctx.font = ISO_FONT;
-        ctx.fillText("Iso : " + iso.iso, W - pad, y + isoLine / 2);
-        y += isoLine;
-
-        ctx.fillStyle = "#3B4A42";
-        ctx.font = FW_FONT;
-        for (const r of iso.rows) {
-          ctx.fillText(
-            "Fw : " + r.weldLabel + " | " + inchText(r.inch) + " | " + r.from + " + " + r.to,
-            W - pad,
-            y + fwLine / 2
-          );
-          y += fwLine;
-        }
-      }
-      y += blockGap;
+    // column x anchors, right to left
+    let x = W - pad;
+    const right = cols.map((c) => {
+      const anchor = x;
+      x -= c.w;
+      return anchor;
     });
 
-    // footer
+    // column header row
+    ctx.fillStyle = "#E7F0E9";
+    ctx.fillRect(0, headH, W, colH);
+    ctx.direction = "rtl";
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#1E6B4F";
+    ctx.font = "700 19px Cairo, sans-serif";
+    ctx.direction = "ltr";
+    cols.forEach((c, i) => ctx.fillText(c.label, right[i] - 8, headH + colH / 2));
+
+    // rows
+    state.today.forEach((r, ri) => {
+      const y = headH + colH + ri * rowH;
+      ctx.fillStyle = ri % 2 ? "#FFFDF7" : "#FFFFFF";
+      ctx.fillRect(0, y, W, rowH);
+      ctx.fillStyle = "#E4DECF";
+      ctx.fillRect(0, y + rowH - 1, W, 1);
+
+      const values = [
+        tpLabel(r.tp, r.iso),
+        r.iso,
+        r.weldLabel,
+        inchText(r.inch),
+        r.from + " + " + r.to
+      ];
+
+      values.forEach((v, i) => {
+        ctx.direction = "ltr";
+        ctx.textAlign = "right";
+        ctx.fillStyle = i === 2 ? "#1E6B4F" : "#33413A";
+        ctx.font = cols[i].font;
+        ctx.fillText(String(v), right[i] - 8, y + rowH / 2);
+      });
+    });
+
+    // footer: the fitter's ID
     const fy = H - footH;
     ctx.fillStyle = "#F3EDDF";
     ctx.fillRect(0, fy, W, footH);
     ctx.direction = "rtl";
     ctx.textAlign = "right";
     ctx.fillStyle = "#1D2A23";
-    ctx.font = "700 26px Cairo, sans-serif";
+    ctx.font = "700 24px Cairo, sans-serif";
     ctx.fillText("ID: " + (welder() || "—"), W - pad, fy + footH / 2);
 
     return canvas.toDataURL("image/png");

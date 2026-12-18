@@ -552,3 +552,247 @@ body {
 .sp.pick { background: var(--soft); border-color: #C9D2CD; }
 .sp.pick:disabled { opacity: .6; }
 .sp.need .v { color: #B4761B; }
+
+/* ISO row + compact grid */
+.isorow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green);
+  border-radius: 5px;
+  background: #fff;
+}
+.isorow-in {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.isorow-in::placeholder { color: #C3CCC7; font-weight: 400; font-size: 11.5px; }
+.isorow-in::-webkit-search-cancel-button,
+.isorow-in::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.isorow-chg {
+  border: 0;
+  background: none;
+  padding: 8px 2px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  text-decoration: underline;
+}
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 58px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  font-family: inherit;
+  color: inherit;
+  text-align: right;
+}
+.cell .cap { font-size: 10px; color: var(--muted); }
+.cell .cv {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.cell.pick { background: var(--soft); }
+.cell.need .cv { color: #B4761B; }
+.cell-in {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cell-in::placeholder { color: #C3CCC7; font-weight: 700; }
+.cell-in::-webkit-search-cancel-button,
+.cell-in::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.thead {
+  display: grid;
+  grid-template-columns: 62px 46px 1fr 30px;
+  gap: 8px;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  color: var(--muted);
+}
+.thead span:nth-child(2) { text-align: center; }
+
+/* test pack auto line */
+.tpline {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  color: #46524B;
+}
+.tpline .cap { font-size: 10px; color: var(--muted); }
+.tpline .auto { font-size: 9.5px; color: var(--green); margin-right: auto; }
+
+/* ---- two cards: the entry, then the day log ---- */
+.app { background: #F2F4F2; }
+.screen { padding: 12px 12px 0; }
+
+.card {
+  margin: 0 0 12px;
+  padding: 13px 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 32, 27, .04);
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 9px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+.card-head b { font-size: 12.5px; font-weight: 700; color: var(--dark); }
+.card.today { padding-bottom: 4px; }
+.card.today .card-head { margin-bottom: 0; border-bottom: 0; padding-bottom: 7px; }
+
+/* one field = a label above a box; every box the same height on one grid */
+.f {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  color: inherit;
+  text-align: right;
+}
+.f .cap { display: block; margin-bottom: 4px; font-size: 10px; color: var(--muted); }
+.fbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.f.pick .fbox { background: var(--soft); }
+.f.pick:disabled .fbox { opacity: .6; }
+.f.need .fbox { border-color: #E2C78F; color: #B4761B; }
+.fbox input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.fbox input::placeholder { color: #C3CCC7; font-weight: 700; }
+.fbox input::-webkit-search-cancel-button,
+.fbox input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.f.iso .fbox { border-left: 3px solid var(--green); }
+.f.iso .fbox input { font-size: 13px; font-weight: 600; }
+.f.iso .fbox input::placeholder { font-size: 11.5px; font-weight: 400; }
+
+.grid2 { gap: 10px; margin-top: 11px; }
+.results { margin-top: 7px; border-radius: 6px; }
+.tpline { margin: 9px 1px 0; }
+.add { margin-top: 12px; border-radius: 6px; }
+
+.thead { padding: 0 0 6px; }
+.row:last-child { border-bottom: 0; }
+.empty { padding: 10px 2px 12px; }
+
+/* day-log rows line up under their column headers */
+.row-weld { text-align: right; }
+.row-inch { text-align: center; }
+.row-mid { align-items: flex-start; }
+.row-iso { max-width: 100%; }
+
+/* day log: one line per weld, columns locked to the header row */
+.row {
+  grid-template-columns: 62px 46px 1fr 34px;
+  min-height: 44px;
+  padding: 0;
+  border-bottom: 1px solid #F0F2F1;
+}
+.row-weld { font-size: 14px; font-weight: 700; color: var(--green); }
+.row-inch { font-size: 12.5px; color: var(--ink); }
+.row-spool {
+  font-size: 12.5px;
+  color: var(--ink);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-del { width: 34px; height: 34px; margin: 0 auto; }
+.isohead {
+  display: flex;
+  justify-content: flex-start;
+  padding: 9px 1px 5px;
+  font-size: 9.5px;
+  letter-spacing: .2px;
+  color: var(--muted);
+}
+.isohead:first-child { padding-top: 2px; }
+.thead { padding-bottom: 6px; }
+
+/* test pack box sits above the ISO box */
+.f.tp { margin-bottom: 11px; }
+.f.tp .fbox input { font-size: 13px; font-weight: 600; }
+.f.tp .fbox input::placeholder { font-size: 11.5px; font-weight: 400; }
+
+/* the ISO band that opens each pack inside the day log */
+.isohead {
+  margin: 7px 0 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: #5C6862;
+  font-size: 9.5px;
+  letter-spacing: .2px;
+}
+.isohead:first-child { margin-top: 0; }

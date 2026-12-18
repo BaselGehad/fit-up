@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fit-Up</title>
-<meta name="theme-color" content="#1E6B4F">
+<meta name="theme-color" content="#16302B">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -15,81 +15,73 @@
   <header class="topbar">
     <div class="tb-title">إنتاجية البرادة</div>
     <div class="tb-actions">
-      <button class="chip" id="welderChip" type="button">
-        <span class="chip-k">البراد</span>
-        <span class="chip-v" id="welderVal">—</span>
-        <span class="chip-k">· الآي دي</span>
+      <button class="tb-chip" id="welderChip" type="button">
+        <span>البراد</span>
+        <b class="ltr" id="welderVal">—</b>
       </button>
       <button class="icon-btn" id="filesBtn" type="button" aria-label="الملفات">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l1.6 2H18.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l1.6 2H18.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>
       </button>
     </div>
   </header>
 
+  <div class="strip">
+    <span>اليوم <b class="ltr" id="stripCount">0</b> لحام</span>
+    <span>ديا-إنش <b class="ltr" id="stripInch">0.00</b></span>
+    <span class="ltr" id="stripDate">—</span>
+  </div>
+
   <main class="screen">
-    <div class="dateline" id="dateline">—</div>
     <button class="demo-note" id="demoNote" type="button" hidden>بيانات تجريبية · حمّل ملفاتك من الملفات</button>
 
-    <section class="card">
-
-      <div class="field">
-        <label class="lbl" for="isoInput">رقم الأيزو</label>
-        <input id="isoInput" class="input" type="search" inputmode="search" autocomplete="off"
-               autocapitalize="characters" spellcheck="false" placeholder="اكتب جزء من الرقم">
-        <div class="results" id="isoResults" hidden></div>
+    <section class="entry">
+      <div class="lab row2">
+        <span>رقم اللحام</span>
+        <span class="hint" id="weldUnit">اكتب الرقم والباقي يجي لوحده</span>
       </div>
-
-      <div class="chosen" id="isoChosen" hidden>
-        <div class="chosen-line">
-          <span class="chosen-iso ltr" id="chosenIso"></span>
-          <button class="mini" id="isoClear" type="button" aria-label="تغيير الأيزو">×</button>
-        </div>
-        <button class="btn btn-ghost" id="openWelds" type="button">
-          لحامات الأيزو <span class="count-pill" id="weldCount">0</span>
-        </button>
+      <div class="hero">
+        <input id="weldInput" class="hero-input ltr" type="search" inputmode="numeric" autocomplete="off"
+               spellcheck="false" placeholder="187">
       </div>
+      <div class="results" id="weldResults" hidden></div>
 
-      <div class="field" id="weldBlock" hidden>
-        <label class="lbl">رقم اللحام</label>
-        <button class="input btn-pick" id="weldPick" type="button">
-          <span id="weldVal">اختر اللحام</span>
-        </button>
-        <div class="tags">
-          <span class="tag" id="weldType" hidden></span>
-          <span class="tag tag-c1" id="c1Tag" hidden>C1</span>
-        </div>
-      </div>
-
-      <div class="field" id="spoolBlock" hidden>
-        <label class="lbl">Spool</label>
-        <div class="spool-pair">
-          <div class="spool-box">
-            <span class="cap">من</span>
-            <span class="val ltr" id="spoolFrom">—</span>
+      <div class="resolved" id="resolved" hidden>
+        <div class="rcard">
+          <div class="rw">
+            <span class="k">الأيزو</span>
+            <span class="v ltr" id="resIso"></span>
           </div>
-          <button class="spool-box pick" id="spoolToBtn" type="button">
-            <span class="cap">إلى</span>
-            <span class="val ltr" id="spoolTo">اختر</span>
+          <div class="rw">
+            <span class="k">التست باك</span>
+            <span class="v ltr" id="resTp"></span>
+          </div>
+          <button class="rw pick" id="resSpoolBtn" type="button">
+            <span class="k">Spool</span>
+            <span class="v ltr" id="resSpool"></span>
+            <span class="ed">تعديل</span>
           </button>
+          <div class="rw">
+            <span class="k">اللحام</span>
+            <span class="v ltr" id="resWeldNo"></span>
+            <span class="tag" id="resType">شوب · C1</span>
+            <button class="mini" id="resClear" type="button" aria-label="إلغاء">×</button>
+          </div>
         </div>
-      </div>
 
-      <div class="field" id="inchBlock" hidden>
-        <label class="lbl">البوصة</label>
-        <div class="inches" id="inches">
-          <button class="inch" type="button" data-inch="1">1"</button>
-          <button class="inch" type="button" data-inch="2">2"</button>
-          <button class="inch" type="button" data-inch="0.75">3/4"</button>
+        <div class="lab row2" style="margin-top:12px">
+          <span>البوصة</span>
+          <span class="hint" id="inchHint">من مقاس اللحام</span>
         </div>
-      </div>
+        <div class="inches" id="inches"></div>
 
-      <button class="btn btn-primary" id="addBtn" type="button" disabled>إضافة لحام</button>
+        <button class="btn btn-primary add" id="addBtn" type="button">إضافة لحام</button>
+      </div>
     </section>
 
     <section class="today">
       <div class="today-head">
+        <b>لحامات اليوم</b>
         <span id="todayMeta">لا يوجد لحامات</span>
-        <span class="today-date" id="todayDate"></span>
       </div>
       <ul class="rows" id="todayList"></ul>
     </section>

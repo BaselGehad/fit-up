@@ -494,15 +494,22 @@ body {
 }
 
 .site-foot {
-  padding: 18px 14px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 15px 14px calc(18px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: #fff;
+  /* the two lines are English, so they read left to right */
+  direction: ltr;
   text-align: center;
   font-size: 10.5px;
+  line-height: 1.55;
   color: var(--muted);
 }
+.foot-line { display: block; }
 .site-foot a { color: var(--green); text-decoration: none; font-weight: 600; }
-.site-foot .sep { opacity: .5; margin: 0 4px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

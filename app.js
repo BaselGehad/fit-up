@@ -705,9 +705,10 @@
   }
 
   function buildCard() {
-    /* Table image, left to right: TP Number | Iso | Fw | inch | Spool, one row
-       per weld, grouped by test pack - the TP number appears once, in its own
-       column, spanning its block. The fitter's ID stays on the card. */
+    /* Table image, left to right: TP Number | Iso | Fw | inch | Spool.
+       Nested: one test pack block, and inside it one ISO block per ISO -
+       both the TP number and the ISO are shown once and span their welds.
+       The fitter's ID stays on the card. */
     const dpr = 2;
     const pad = 24;
     const headH = 88;
@@ -796,9 +797,11 @@
         ctx.fillRect(0, y, W, blockGap);
         y += blockGap;
       }
-      const blockTop = y;
+      const tpTop = y;
 
-      group.isos.forEach((iso) => {
+      group.isos.forEach((iso, ii) => {
+        const isoTop = y;
+
         iso.rows.forEach((r) => {
           ctx.fillStyle = "#FFFFFF";
           ctx.fillRect(0, y, W, rowH);
@@ -807,10 +810,6 @@
 
           ctx.direction = "ltr";
           ctx.textAlign = "left";
-          ctx.fillStyle = "#33413A";
-          ctx.font = "400 20px Cairo, sans-serif";
-          ctx.fillText(iso.iso, left[1] + 12, y + rowH / 2);
-
           ctx.fillStyle = "#1E6B4F";
           ctx.font = "700 21px Cairo, sans-serif";
           ctx.fillText(r.weldLabel, left[2] + 12, y + rowH / 2);
@@ -822,19 +821,35 @@
 
           y += rowH;
         });
+
+        // the ISO cell, spanning its welds
+        ctx.fillStyle = "#FBFCFA";
+        ctx.fillRect(left[1], isoTop, cols[1].w, y - isoTop);
+        ctx.fillStyle = "#EFEAD9";
+        ctx.fillRect(left[1] + cols[1].w - 1, isoTop, 1, y - isoTop);
+        if (ii > 0) {
+          ctx.fillStyle = "#E4DECF";
+          ctx.fillRect(left[1] + cols[1].w, isoTop, W - pad - (left[1] + cols[1].w), 1);
+        }
+
+        ctx.direction = "ltr";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#1D2A23";
+        ctx.font = "600 20px Cairo, sans-serif";
+        ctx.fillText(iso.iso, left[1] + 12, isoTop + (y - isoTop) / 2);
       });
 
-      // the test pack cell, spanning its block
+      // the test pack cell, spanning the whole block
       ctx.fillStyle = "#F6FAF7";
-      ctx.fillRect(left[0], blockTop, cols[0].w, y - blockTop);
+      ctx.fillRect(left[0], tpTop, cols[0].w, y - tpTop);
       ctx.fillStyle = "#E7F0E9";
-      ctx.fillRect(left[0] + cols[0].w - 1, blockTop, 1, y - blockTop);
+      ctx.fillRect(left[0] + cols[0].w - 1, tpTop, 1, y - tpTop);
 
       ctx.direction = "ltr";
       ctx.textAlign = "left";
       ctx.fillStyle = "#1E6B4F";
       ctx.font = "700 21px Cairo, sans-serif";
-      ctx.fillText(tpLabel(group.tp, group.isos[0] && group.isos[0].iso), left[0] + 12, blockTop + (y - blockTop) / 2);
+      ctx.fillText(tpLabel(group.tp, group.isos[0] && group.isos[0].iso), left[0] + 12, tpTop + (y - tpTop) / 2);
     });
 
     // footer: the fitter's ID

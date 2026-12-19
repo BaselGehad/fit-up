@@ -278,13 +278,15 @@
   function welder() { return localStorage.getItem("fitup.welder") || ""; }
   function setWelder(v) { localStorage.setItem("fitup.welder", v); }
 
-  /* the machine's own data: kept on the phone, never printed on the screen,
-     and carried by the code in the corner of the exported card */
+  /* the machine's own data - its name and the supervisor's - kept on the
+     phone, never printed on the screen, and carried by the code in the
+     corner of the exported card */
   function machineName() { return localStorage.getItem("fitup.machine.name") || ""; }
-  function machineExtra() { return localStorage.getItem("fitup.machine.extra") || ""; }
-  function setMachine(name, extra) {
+  function machineSup() { return localStorage.getItem("fitup.machine.sup") || ""; }
+  function setMachine(name, sup) {
     localStorage.setItem("fitup.machine.name", String(name || "").trim());
-    localStorage.setItem("fitup.machine.extra", String(extra || "").trim());
+    localStorage.setItem("fitup.machine.sup", String(sup || "").trim());
+    localStorage.removeItem("fitup.machine.extra");
   }
 
   function extraWelds() {
@@ -748,21 +750,20 @@
     openSheet(
       "بيانات البراد",
       '<div class="sheet-form">' +
+        '<label class="lbl" for="machineNameInput">الاسم</label>' +
+        '<input class="input" id="machineNameInput" type="text" placeholder="اسم البراد" value="' + esc(machineName()) + '" autocomplete="off">' +
         '<label class="lbl" for="welderInput">رقم الآي دي</label>' +
         '<input class="input ltr" id="welderInput" inputmode="numeric" placeholder="23672" value="' + esc(welder()) + '" autocomplete="off">' +
-        '<label class="lbl" for="machineNameInput">اسم البراد</label>' +
-        '<input class="input" id="machineNameInput" type="text" placeholder="اسم البراد" value="' + esc(machineName()) + '" autocomplete="off">' +
-        '<label class="lbl" for="machineExtraInput">بيانات زيادة</label>' +
-        '<input class="input" id="machineExtraInput" type="text" placeholder="رقم الآلي دي أو أي حاجة" value="' + esc(machineExtra()) + '" autocomplete="off">' +
+        '<label class="lbl" for="machineSupInput">اسم المشرف</label>' +
+        '<input class="input" id="machineSupInput" type="text" placeholder="اسم المشرف" value="' + esc(machineSup()) + '" autocomplete="off">' +
         '<button class="btn btn-primary" id="welderSave" type="button">حفظ</button>' +
       "</div>" +
-      '<div class="sheet-note">الرقم واسم البراد بيتحفظوا على الموبايل. الاسم والبيانات مش بيظهروا على الشاشة، بيروحوا في الكود اللي في ركن الصورة.</div>'
+      '<div class="sheet-note">التلاتة بيتحفظوا على الموبايل. مش بيظهروا على الشاشة، بيروحوا في الكود اللي في ركن الصورة.</div>'
     );
-    $("welderInput").focus();
+    $("machineNameInput").focus();
     $("welderSave").addEventListener("click", () => {
-      const v = ($("welderInput").value || "").trim();
-      setWelder(v);
-      setMachine($("machineNameInput").value, $("machineExtraInput").value);
+      setWelder(($("welderInput").value || "").trim());
+      setMachine($("machineNameInput").value, $("machineSupInput").value);
       renderChip();
       closeSheet();
       toast("اتحفظ");
@@ -974,10 +975,10 @@
     if (typeof qrcode !== "function") return null;
     const bits = ["FIT-UP"];
     const name = machineName();
-    const extra = machineExtra();
-    if (name) bits.push("BRAD: " + name);
-    if (extra) bits.push(extra);
+    const sup = machineSup();
+    if (name) bits.push(name);
     bits.push("ID: " + (welder() || "-"));
+    if (sup) bits.push("SUP: " + sup);
     bits.push(fmtDate(new Date()));
     let text = bits.join(" | ");
     if (text.length > 120) text = text.slice(0, 120);

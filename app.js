@@ -423,6 +423,11 @@
   }
 
   function fmtInch(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+  /* the summary line wants the plain number: 23", not 23.00" */
+  function fmtInchShort(n) {
+    const v = Math.round(n * 100) / 100;
+    return Number.isInteger(v) ? String(v) : String(v).replace(/0+$/, "").replace(/\.$/, "");
+  }
 
   function renderChip() {
     $("welderVal").textContent = welder() || "—";
@@ -633,7 +638,7 @@
           let head = "";
           if (r.iso !== lastIso) {
             lastIso = r.iso;
-            head = '<li class="isohead"><span class="ltr">' + esc(r.iso) + "</span></li>";
+            head = '<li class="isohead"><span class="isohead-tag">ISO</span><span class="ltr isohead-val">' + esc(r.iso) + "</span></li>";
           }
           return (
             head +
@@ -650,8 +655,10 @@
     const th = $("theadEl");
     if (th) th.hidden = !n;
     const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
-    $("todayMeta").textContent = n
-      ? n + " " + (n === 1 ? "لحام" : "لحامات") + " · " + fmtInch(total) + " ديا-إنش"
+    $("todayMeta").innerHTML = n
+      ? '<bdi class="meta-n">' + n + "</bdi> " + (n >= 2 && n <= 10 ? "لحامات" : "لحام") +
+        '<span class="meta-sep">|</span>' +
+        '<bdi class="meta-inch ltr">' + fmtInchShort(total) + '"</bdi>'
       : "لا يوجد لحامات";
     $("copyBtn").disabled = !n;
     $("exportBtn").disabled = !n;

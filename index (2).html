@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fit-Up</title>
+<meta name="theme-color" content="#16302B">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="tb-title">إنتاجية البرادة</div>
+    <button class="tb-chip" id="welderChip" type="button">
+      <b class="ltr" id="welderVal">—</b>
+      <span>ID</span>
+    </button>
+  </header>
+
+  <main class="screen">
+    <section class="card entry">
+      <div class="f tp">
+        <span class="cap">رقم التست باك</span>
+        <div class="fbox">
+          <input id="tpInput" class="ltr" type="text" inputmode="numeric" autocomplete="off"
+                 spellcheck="false" placeholder="3193">
+        </div>
+      </div>
+      <div class="results" id="tpResults" hidden></div>
+
+      <div class="f iso">
+        <span class="cap">رقم الأيزو</span>
+        <div class="fbox">
+          <input id="isoInput" class="ltr" type="search" inputmode="search" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" placeholder="1B03A07-INA-1B03051320-0002">
+        </div>
+      </div>
+      <div class="results" id="isoResults" hidden></div>
+
+      <div class="grid2">
+        <div class="f">
+          <span class="cap">رقم اللحام</span>
+          <div class="fbox">
+            <input id="weldInput" class="ltr" type="search" inputmode="numeric" autocomplete="off"
+                   spellcheck="false" placeholder="187">
+            <button class="sfxchip" id="sfxChip" type="button" disabled>FW</button>
+          </div>
+        </div>
+        <div class="f">
+          <span class="cap">القطر</span>
+          <div class="fbox">
+            <input id="inchInput" class="ltr" type="text" inputmode="decimal" autocomplete="off"
+                   spellcheck="false" placeholder='10"'>
+          </div>
+        </div>
+      </div>
+
+      <div class="results" id="sfxResults" hidden></div>
+      <div class="results" id="weldResults" hidden></div>
+
+      <div class="spoolrow">
+        <span class="cap">رقم الاسبولة</span>
+        <div class="spair">
+          <div class="f">
+            <div class="fbox">
+              <input id="spoolFrom" class="ltr" type="text" autocomplete="off" autocapitalize="characters"
+                     spellcheck="false" placeholder="SP001">
+            </div>
+          </div>
+          <span class="plus">+</span>
+          <div class="f">
+            <div class="fbox">
+              <input id="spoolTo" class="ltr" type="text" autocomplete="off" autocapitalize="characters"
+                     spellcheck="false" placeholder="SP002">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dupnote" id="dupHint" hidden><span class="ltr" id="dupHintLabel"></span> متسجل خلاص في لوج النهاردة</div>
+
+      <button class="btn btn-primary add" id="addBtn" type="button" disabled>إضافة لحام</button>
+    </section>
+
+    <section class="card today">
+      <div class="card-head">
+        <b>لحامات اليوم</b>
+        <span id="todayMeta">لا يوجد لحامات</span>
+      </div>
+      <div class="thead" id="theadEl">
+        <span class="th-weld">اللحام</span>
+        <span class="th-inch">البوصة</span>
+        <span class="th-spool">Spool</span>
+        <span class="th-del"></span>
+      </div>
+      <ul class="rows" id="todayList"></ul>
+    </section>
+
+    <div class="spacer"></div>
+  </main>
+
+  <nav class="bottombar">
+    <button class="bar-btn" id="copyBtn" type="button">نسخ</button>
+    <button class="bar-btn bar-primary" id="exportBtn" type="button">تصدير صورة</button>
+    <button class="bar-btn bar-share" id="shareBtn" type="button" aria-label="مشاركة">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 15V3"/><path d="m8 7 4-4 4 4"/>
+        <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>
+      </svg>
+    </button>
+  </nav>
+</div>
+
+<!-- sheets -->
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+  <div class="sheet-head">
+    <span id="sheetTitle"></span>
+    <button class="mini" id="sheetClose" type="button" aria-label="إغلاق">×</button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<footer class="site-foot">
+  <span class="foot-line">Made with all 💕 by <a href="https://baselgehad.github.io/" target="_blank" rel="noopener">Bassel Gehad</a></span>
+  <span class="foot-line">© 2026. All rights reserved.</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

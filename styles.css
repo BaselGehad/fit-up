@@ -333,8 +333,8 @@ body {
 .rows { list-style: none; margin: 0; padding: 0; }
 .row {
   display: grid;
-  grid-template-columns: 62px 46px 1fr 30px;
-  gap: 8px;
+  grid-template-columns: var(--log-cols);
+  gap: 10px;
   align-items: center;
   min-height: 46px;
   padding: 4px 0;
@@ -656,14 +656,13 @@ body {
 .cell-in::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 .thead {
   display: grid;
-  grid-template-columns: 62px 46px 1fr 30px;
-  gap: 8px;
+  grid-template-columns: var(--log-cols);
+  gap: 10px;
   padding: 2px 0 4px;
   border-bottom: 1px solid var(--line);
   font-size: 10px;
   color: var(--muted);
 }
-.thead span:nth-child(2) { text-align: center; }
 
 /* test pack auto line */
 .tpline {
@@ -759,25 +758,19 @@ body {
 .tpline { margin: 9px 1px 0; }
 .add { margin-top: 12px; border-radius: 6px; }
 
-.thead { padding: 0 0 6px; }
+/* ---- day log: one grid for the heading row and every row, so each value
+   sits under its own heading ------------------------------------------- */
+.card.today { --log-cols: 74px 50px 1fr 34px; }
+
+.thead { padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 10px; color: var(--muted); }
+.thead .th-weld { text-align: right; }
+.thead .th-inch { text-align: center; }
+.thead .th-spool { text-align: right; }
+
+.row { min-height: 52px; padding: 0; border-bottom: 1px solid #F0F2F1; }
 .row:last-child { border-bottom: 0; }
-.empty { padding: 10px 2px 12px; }
-
-/* day-log rows line up under their column headers */
-.row-weld { text-align: right; }
-.row-inch { text-align: center; }
-.row-mid { align-items: flex-start; }
-.row-iso { max-width: 100%; }
-
-/* day log: one line per weld, columns locked to the header row */
-.row {
-  grid-template-columns: 62px 46px 1fr 34px;
-  min-height: 44px;
-  padding: 0;
-  border-bottom: 1px solid #F0F2F1;
-}
-.row-weld { font-size: 14px; font-weight: 700; color: var(--green); }
-.row-inch { font-size: 12.5px; color: var(--ink); }
+.row-weld { font-size: 14px; font-weight: 700; color: var(--green); text-align: right; }
+.row-inch { font-size: 12.5px; color: var(--ink); text-align: center; }
 .row-spool {
   font-size: 12.5px;
   color: var(--ink);
@@ -787,26 +780,17 @@ body {
   text-overflow: ellipsis;
 }
 .row-del { width: 34px; height: 34px; margin: 0 auto; }
+.empty { padding: 14px 2px 16px; }
+
+/* the ISO group line above its welds: a row of its own, full width, so it
+   never pushes a value out from under its heading */
 .isohead {
   display: flex;
+  align-items: baseline;
   justify-content: flex-start;
-  padding: 9px 1px 5px;
-  font-size: 9.5px;
-  letter-spacing: .2px;
-  color: var(--muted);
-}
-.isohead:first-child { padding-top: 2px; }
-.thead { padding-bottom: 6px; }
-
-/* test pack box sits above the ISO box */
-.f.tp { margin-bottom: 8px; }
-.f.tp .fbox input { font-size: 13px; font-weight: 600; }
-.f.tp .fbox input::placeholder { font-size: 11.5px; font-weight: 400; }
-
-/* the ISO band that opens each pack inside the day log */
-.isohead {
-  margin: 7px 0 0;
-  padding: 3px 8px;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 4px 8px;
   border-radius: 4px;
   background: var(--soft);
   color: #5C6862;
@@ -814,6 +798,15 @@ body {
   letter-spacing: .2px;
 }
 .isohead:first-child { margin-top: 0; }
+.isohead-tag { font-size: 8.5px; font-weight: 700; letter-spacing: .5px; color: #7C877F; }
+.isohead-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the summary line: 13 لحام | 23" */
+.card.today .card-head { align-items: center; }
+#todayMeta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #46524B; }
+#todayMeta .meta-n { font-weight: 700; color: var(--dark); }
+#todayMeta .meta-sep { color: #C3CCC7; }
+#todayMeta .meta-inch { font-weight: 700; color: var(--green); }
 
 /* test pack matches under the test pack box */
 .r-tp { font-size: 12px; font-weight: 600; color: var(--ink); }

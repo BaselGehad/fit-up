@@ -278,6 +278,15 @@
   function welder() { return localStorage.getItem("fitup.welder") || ""; }
   function setWelder(v) { localStorage.setItem("fitup.welder", v); }
 
+  /* the machine's own data: kept on the phone, never printed on the screen,
+     and carried by the code in the corner of the exported card */
+  function machineName() { return localStorage.getItem("fitup.machine.name") || ""; }
+  function machineExtra() { return localStorage.getItem("fitup.machine.extra") || ""; }
+  function setMachine(name, extra) {
+    localStorage.setItem("fitup.machine.name", String(name || "").trim());
+    localStorage.setItem("fitup.machine.extra", String(extra || "").trim());
+  }
+
   function extraWelds() {
     try { return JSON.parse(localStorage.getItem("fitup.extraWelds") || "[]"); } catch (e) { return []; }
   }
@@ -741,16 +750,22 @@
       '<div class="sheet-form">' +
         '<label class="lbl" for="welderInput">رقم الآي دي</label>' +
         '<input class="input ltr" id="welderInput" inputmode="numeric" placeholder="23672" value="' + esc(welder()) + '" autocomplete="off">' +
+        '<label class="lbl" for="machineNameInput">اسم البراد</label>' +
+        '<input class="input" id="machineNameInput" type="text" placeholder="اسم البراد" value="' + esc(machineName()) + '" autocomplete="off">' +
+        '<label class="lbl" for="machineExtraInput">بيانات زيادة</label>' +
+        '<input class="input" id="machineExtraInput" type="text" placeholder="رقم الآلي دي أو أي حاجة" value="' + esc(machineExtra()) + '" autocomplete="off">' +
         '<button class="btn btn-primary" id="welderSave" type="button">حفظ</button>' +
       "</div>" +
-      '<div class="sheet-note">الرقم بيتحفظ على الموبايل ومش هيتكتب تاني.</div>'
+      '<div class="sheet-note">الرقم واسم البراد بيتحفظوا على الموبايل. الاسم والبيانات مش بيظهروا على الشاشة، بيروحوا في الكود اللي في ركن الصورة.</div>'
     );
     $("welderInput").focus();
     $("welderSave").addEventListener("click", () => {
       const v = ($("welderInput").value || "").trim();
       setWelder(v);
+      setMachine($("machineNameInput").value, $("machineExtraInput").value);
       renderChip();
       closeSheet();
+      toast("اتحفظ");
     });
   }
 
@@ -953,6 +968,47 @@
     return blocks.concat(["ID: " + cell(welder() || "\u2014")]).join("\n\n");
   }
 
+  /* the code in the corner of the card: the machine's name and its extra
+     data ride in it, so they never have to appear on the screen */
+  function cardCode() {
+    if (typeof qrcode !== "function") return null;
+    const bits = ["FIT-UP"];
+    const name = machineName();
+    const extra = machineExtra();
+    if (name) bits.push("BRAD: " + name);
+    if (extra) bits.push(extra);
+    bits.push("ID: " + (welder() || "-"));
+    bits.push(fmtDate(new Date()));
+    let text = bits.join(" | ");
+    if (text.length > 120) text = text.slice(0, 120);
+    try {
+      if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs["UTF-8"]) {
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+      }
+      const qr = qrcode(0, "M");
+      qr.addData(text, "Byte");
+      qr.make();
+      return { qr: qr, n: qr.getModuleCount(), text: text };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function drawCode(ctx, code, x, y, m) {
+    const n = code.n;
+    const quiet = 2;
+    const box = (n + quiet * 2) * m;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(x, y, box, box);
+    ctx.fillStyle = "#16302B";
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (code.qr.isDark(r, c)) ctx.fillRect(x + (c + quiet) * m, y + (r + quiet) * m, m, m);
+      }
+    }
+    return box;
+  }
+
   function buildCard() {
     /* Table image, left to right: TP Number | Iso | Fw | inch | Spool.
        Nested: one test pack block, and inside it one ISO block per ISO -
@@ -961,7 +1017,10 @@
        centre and the title on the right. */
     const dpr = 2;
     const pad = 24;
-    const headH = 88;
+    const code = cardCode();
+    const codeM = 2;
+    const codeBox = code ? (code.n + 4) * codeM : 0;
+    const headH = Math.max(88, codeBox + 18);
     const colH = 46;
     const rowH = 48;
     const footH = 0; /* the ID moved into the header, so the card ends on the table */
@@ -1036,10 +1095,17 @@
     ctx.fillStyle = "rgba(255,255,255,.85)";
     ctx.fillText(fmtDate(new Date()), W / 2, headH / 2);
 
+    let idX = pad;
+    if (code) {
+      drawCode(ctx, code, pad, (headH - codeBox) / 2, codeM);
+      idX = pad + codeBox + 14;
+    }
+
+    ctx.direction = "ltr";
     ctx.textAlign = "left";
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "700 23px Cairo, sans-serif";
-    ctx.fillText("ID: " + (welder() || "\u2014"), pad, headH / 2);
+    ctx.fillText("ID: " + (welder() || "\u2014"), idX, headH / 2);
 
     // column anchors, left to right
     let x = pad;

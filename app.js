@@ -663,6 +663,29 @@
     $("copyBtn").disabled = !n;
     $("exportBtn").disabled = !n;
     $("shareBtn").disabled = !n;
+    const clr = $("clearAllBtn");
+    if (clr) clr.hidden = !n;
+  }
+
+  /* wipe the whole day in one go: asked first, because there is no undo */
+  function askClearAll() {
+    if (!state.today.length) return;
+    openSheet(
+      "مسح الكل",
+      '<div class="sheet-note" style="margin-top:0">هيتمسح كل لحامات اليوم. مش هينفع ترجع.</div>' +
+      '<div class="sheet-form">' +
+        '<button class="btn btn-danger" id="clearYes" type="button">مسح الكل</button>' +
+        '<button class="btn" id="clearNo" type="button">إلغاء</button>' +
+      "</div>"
+    );
+    $("clearNo").addEventListener("click", closeSheet);
+    $("clearYes").addEventListener("click", () => {
+      state.today = [];
+      saveToday();
+      closeSheet();
+      renderToday();
+      toast("اتمسح الكل");
+    });
   }
 
   /* =====================================================================
@@ -1386,6 +1409,7 @@
       renderToday();
     });
 
+    $("clearAllBtn").addEventListener("click", askClearAll);
     $("copyBtn").addEventListener("click", copyText);
     $("exportBtn").addEventListener("click", downloadImage);
     $("shareBtn").addEventListener("click", shareToday);

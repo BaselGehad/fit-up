@@ -760,7 +760,14 @@ body {
 
 /* ---- day log: one grid for the heading row and every row, so each value
    sits under its own heading ------------------------------------------- */
-.card.today { --log-cols: 74px 50px 1fr 34px; }
+.card.today { --log-cols: 56px 54px 1fr 34px; }
+
+/* the table itself runs left to right, like the paper log: FW, DI/IN, Spool,
+   then the delete - even though the app around it is Arabic */
+.card.today .tphead,
+.card.today .isohead,
+.card.today .isocols,
+.card.today .row { direction: ltr; }
 
 .thead { padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 10px; color: var(--muted); }
 .thead .th-weld { text-align: right; }
@@ -769,12 +776,12 @@ body {
 
 .row { min-height: 52px; padding: 0; border-bottom: 1px solid #F0F2F1; }
 .row:last-child { border-bottom: 0; }
-.row-weld { font-size: 14px; font-weight: 700; color: var(--green); text-align: right; }
-.row-inch { font-size: 12.5px; color: var(--ink); text-align: center; }
+.row-weld { font-size: 14px; font-weight: 700; color: var(--green); text-align: left; }
+.row-inch { font-size: 12.5px; color: var(--ink); text-align: left; }
 .row-spool {
   font-size: 12.5px;
   color: var(--ink);
-  text-align: right;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -789,17 +796,89 @@ body {
   align-items: baseline;
   justify-content: flex-start;
   gap: 6px;
-  margin: 10px 0 0;
-  padding: 4px 8px;
-  border-radius: 4px;
+  margin: 0;
+  padding: 5px 8px;
+  border-bottom: 1px solid #DDE7DF;
   background: var(--soft);
-  color: #5C6862;
-  font-size: 9.5px;
+  color: #46524B;
+  font-size: 10px;
   letter-spacing: .2px;
 }
-.isohead:first-child { margin-top: 0; }
 .isohead-tag { font-size: 8.5px; font-weight: 700; letter-spacing: .5px; color: #7C877F; }
-.isohead-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isohead-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+/* the three column headings, one set under each ISO, on the same grid as
+   the welds so every value stays under its own heading */
+.isocols {
+  display: grid;
+  grid-template-columns: var(--log-cols);
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  color: #93A09A;
+}
+/* the test pack is a box around its ISOs, and each ISO a box around its own
+   welds, so the grouping reads as a frame and not just a label bar */
+/* a small gutter on the left, so the frames do not sit on the screen edge */
+.card.today .rows { padding-left: 8px; }
+
+.tpblock {
+  margin: 12px 0 0;
+  padding: 5px;
+  border: 1px solid #CFE0D4;
+  border-radius: 9px;
+  background: #FBFDFB;
+}
+.tpblock:first-child { margin-top: 0; }
+.isoblock {
+  margin: 6px 0 0;
+  border: 1px solid #DDE7DF;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #fff;
+}
+.isoblock:first-child { margin-top: 0; }
+.isoblock .row:last-child { border-bottom: 0; }
+
+.tphead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #EEF5EF;
+  color: var(--green);
+  font-size: 10px;
+  letter-spacing: .2px;
+}
+.tphead-tag { font-size: 8.5px; font-weight: 700; letter-spacing: .5px; color: #6F8A79; }
+.tphead-val { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.isocols .th-fw { text-align: left; }
+.isocols .th-in { text-align: left; }
+.isocols .th-spool { text-align: left; }
+
+/* one table, not three floating cells: the headings and every row share the
+   same tracks and the same cell padding, so each value sits in its own
+   column with a hairline between them */
+.card.today .row,
+.card.today .isocols { grid-template-columns: var(--log-cols); column-gap: 0; }
+.card.today .row > *,
+.card.today .isocols > * { padding: 0 8px; }
+.card.today .row > :last-child,
+.card.today .isocols > :last-child { padding: 0; }
+.card.today .row > :nth-child(2),
+.card.today .row > :nth-child(3),
+.card.today .row > :nth-child(4),
+.card.today .isocols > :nth-child(2),
+.card.today .isocols > :nth-child(3),
+.card.today .isocols > :nth-child(4) { border-left: 1px solid #EDF0EE; }
+.card.today .row { min-height: 46px; }
 
 /* the day's head: title on one side, the count and the clear-all on the other */
 .card.today .card-head { align-items: center; }

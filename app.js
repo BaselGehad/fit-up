@@ -1275,21 +1275,62 @@
     if (!w) toast("المتصفح ده مش بيدعم المشاركة، استخدم تصدير صورة أو نسخ");
   }
 
+  /* Copy has to work in whatever browser the link opens in. Some of them
+     refuse the clipboard API, and waiting on it spends the tap that allowed
+     the copy. So the old synchronous copy goes first, the API second, and if
+     both are refused the text opens in a sheet he copies from by hand - the
+     button never claims it copied when it did not. */
+  function legacyCopy(text) {
+    let ta = null;
+    try {
+      ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "0";
+      ta.style.width = "1px";
+      ta.style.height = "1px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      return !!document.execCommand("copy");
+    } catch (e) {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+  }
+
   async function copyText() {
     if (!state.today.length) return;
     const text = buildText();
+    if (legacyCopy(text)) { toast("تم النسخ"); return; }
     try {
-      await navigator.clipboard.writeText(text);
-      toast("تم النسخ");
-    } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-      toast("تم النسخ");
-    }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast("تم النسخ");
+        return;
+      }
+    } catch (e) { /* the browser refused: fall through to the sheet */ }
+    copyFallback(text);
+  }
+
+  function copyFallback(text) {
+    openSheet(
+      "انسخ من هنا",
+      '<div class="sheet-note" style="margin-top:0">المتصفح مش سامح للبرنامج ينسخ لوحده. الكلام تحت محدد، دوس عليه وانسخه.</div>' +
+      '<textarea class="copybox" id="copyBox" readonly spellcheck="false"></textarea>' +
+      '<div class="sheet-form"><button class="btn btn-primary" id="copyClose" type="button">تم</button></div>'
+    );
+    const box = $("copyBox");
+    box.value = text;
+    box.focus({ preventScroll: true });
+    box.select();
+    box.setSelectionRange(0, text.length);
+    $("copyClose").addEventListener("click", closeSheet);
   }
 
   let toastTimer = null;

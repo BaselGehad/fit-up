@@ -90,13 +90,16 @@
     <section class="card today">
       <div class="card-head">
         <b>لحامات اليوم</b>
-        <span id="todayMeta">لا يوجد لحامات</span>
+        <span class="head-left">
+          <span id="todayMeta">لا يوجد لحامات</span>
+          <button class="clr-all" id="clearAllBtn" type="button" hidden>مسح الكل</button>
+        </span>
       </div>
       <div class="thead" id="theadEl">
-        <span>اللحام</span>
-        <span>البوصة</span>
-        <span>Spool</span>
-        <span></span>
+        <span class="th-weld">اللحام</span>
+        <span class="th-inch">البوصة</span>
+        <span class="th-spool">Spool</span>
+        <span class="th-del"></span>
       </div>
       <ul class="rows" id="todayList"></ul>
     </section>

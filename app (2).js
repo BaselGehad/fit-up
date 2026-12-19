@@ -1,0 +1,1606 @@
+/* Fit-Up — weld production log
+   Single-page app. No build step, no dependencies, works offline.
+
+   Entry starts from the weld number: the fitter types a weld number and the
+   app resolves its ISO, test pack, spool pair and inch from the loaded dump.
+   Everything the app resolves stays editable on the same screen. */
+
+(function () {
+  "use strict";
+
+  /* =====================================================================
+     DATA
+     ===================================================================== */
+
+  /* Demo rows, only so the flow can be clicked through before real files
+     are loaded. Invented — never project data. Replaced by whatever the
+     fitter drops on the Files screen. */
+  const DEMO = {
+    welds: [
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618711-0001", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1", tp: "03198" },
+      { iso: "1B03A02-FLO-1B03618716-0002", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75", tp: "03198" },
+      { iso: "1B03A07-INA-1B03051320-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03193" },
+      { iso: "1B03A07-INA-1B03051320-0002", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2", tp: "03193" }
+    ]
+  };
+
+  const Data = {
+    rows: null,
+    mode: "sample",
+    isos: [],
+    byIso: new Map(),
+    tpMap: {},
+    welds: [],
+
+    load() {
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
+      try { this.tpMap = JSON.parse(localStorage.getItem("fitup.tp") || "{}") || {}; } catch (e) { this.tpMap = {}; }
+      if (stored && stored.welds && stored.welds.length) {
+        this.rows = stored;
+        this.mode = "files";
+      } else {
+        this.rows = DEMO;
+        this.mode = "sample";
+      }
+      this.build();
+    },
+
+    build() {
+      const map = new Map();
+      const get = (iso) => {
+        const key = String(iso || "").trim();
+        if (!map.has(key)) map.set(key, { iso: key, welds: [], spools: [], tp: "" });
+        return map.get(key);
+      };
+
+      /* Weld Dump only: every spool of an ISO is a spool one of its welds
+         sits on or joins to, and carries that weld's size. */
+      const addSpool = (item, no, size) => {
+        const spool = String(no || "").trim();
+        if (!spool) return;
+        if (item.spools.some((x) => x.spool === spool)) return;
+        item.spools.push({ iso: item.iso, spool: spool, size: String(size || "") });
+      };
+
+      const all = (this.rows.welds || []).concat(extraWelds());
+      for (const w of all) {
+        if (!w.iso) continue;
+        const item = get(w.iso);
+        item.welds.push(w);
+        if (!item.tp && w.tp) item.tp = String(w.tp).trim();
+        addSpool(item, w.spool, w.size);
+        addSpool(item, w.join, w.size);
+      }
+      for (const item of map.values()) {
+        if (this.tpMap[item.iso]) item.tp = String(this.tpMap[item.iso]).trim();
+        item.spools.sort((a, b) => a.spool.localeCompare(b.spool, "en", { numeric: true }));
+        item.welds.sort((a, b) => String(a.weld).localeCompare(String(b.weld), "en", { numeric: true }));
+      }
+
+      this.isos = [...map.values()]
+        .filter((x) => x.iso && (x.welds.length || x.spools.length))
+        .sort((a, b) => a.iso.localeCompare(b.iso));
+
+      this.byIso = new Map(this.isos.map((x) => [x.iso, x]));
+
+      /* Flat weld list, the entry screen's only index. */
+      const flat = [];
+      for (const item of this.isos) {
+        for (const w of item.welds) flat.push(Object.assign({}, w, { iso: item.iso, tp: w.tp || item.tp }));
+      }
+      this.welds = flat;
+    },
+
+    find(fragment, tpFilter) {
+      const q = String(fragment || "").replace(/\s+/g, "").toUpperCase();
+      const tp = String(tpFilter || "").trim();
+      if (!q && !tp) return [];
+      const out = [];
+      for (const item of this.isos) {
+        if (tp && !String(item.tp || "").replace(/^0+(?=\d)/, "").startsWith(tp)) continue;
+        const iso = item.iso.toUpperCase();
+        const at = q ? iso.indexOf(q) : 0;
+        if (q && at === -1) continue;
+        out.push({ item, at, len: q.length });
+        if (out.length >= 40) break;
+      }
+      out.sort((a, b) => a.at - b.at || a.item.iso.length - b.item.iso.length);
+      return out.slice(0, 8).map((r) => r.item);
+    },
+
+    /* Weld number search across the whole dump. A typed number matches both
+       as text (so 00 finds 001) and by value (so 7 finds 007 and 187); exact
+       matches come first, then prefixes, then anything containing it. */
+    search(q) {
+      const raw = String(q || "").trim().replace(/\s+/g, "");
+      if (!raw) return [];
+      const rawUp = raw.toUpperCase();
+      const num = /^\d+$/.test(raw) ? String(parseInt(raw, 10)) : null;
+      const scored = [];
+      for (const w of this.welds) {
+        const n = weldBase(w.weld).trim();
+        if (!n) continue;
+        const nUp = n.toUpperCase();
+        const nnum = /^\d+$/.test(n) ? String(parseInt(n, 10)) : null;
+        let rank = -1;
+        const take = (r) => { if (r >= 0 && (rank === -1 || r < rank)) rank = r; };
+        if (nUp === rawUp) take(0);
+        else if (nUp.startsWith(rawUp)) take(1);
+        else if (nUp.includes(rawUp)) take(2);
+        if (num && nnum) {
+          if (nnum === num) take(0);
+          else if (nnum.startsWith(num)) take(1);
+          else if (nnum.includes(num)) take(2);
+        }
+        if (rank >= 0) scored.push({ w, rank });
+      }
+      scored.sort((a, b) =>
+        a.rank - b.rank ||
+        String(a.w.iso).localeCompare(String(b.w.iso), "en") ||
+        (Number(a.w.weld) || 0) - (Number(b.w.weld) || 0)
+      );
+      return scored.slice(0, 12).map((x) => x.w);
+    },
+
+    iso(iso) { return this.byIso.get(String(iso || "").trim()) || null; },
+
+    /* One entry per test pack: its label plus the ISOs that carry it. */
+    tps() {
+      const map = new Map();
+      for (const item of this.isos) {
+        const tp = String(item.tp || "").trim().replace(/^0+(?=\d)/, "");
+        if (!tp) continue;
+        let g = map.get(tp);
+        if (!g) { g = { tp: tp, label: tpLabel(item.tp, item.iso), isos: [] }; map.set(tp, g); }
+        g.isos.push(item.iso);
+      }
+      return [...map.values()].sort((a, b) => a.tp.localeCompare(b.tp, "en", { numeric: true }));
+    },
+
+    setTpMap(map) {
+      localStorage.setItem("fitup.tp", JSON.stringify(map || {}));
+      this.load();
+    },
+
+    setFiles(welds) {
+      localStorage.setItem("fitup.data", JSON.stringify({ welds: welds, savedAt: Date.now() }));
+      this.load();
+    },
+
+    clearFiles() {
+      localStorage.removeItem("fitup.data");
+      this.load();
+    },
+
+    spoolsOf(iso) {
+      const item = this.iso(iso);
+      return item ? item.spools.slice() : [];
+    },
+
+    spoolSize(iso, spool) {
+      const item = this.iso(iso);
+      if (!item) return "";
+      const found = item.spools.find((s) => s.spool === spool);
+      return found ? String(found.size || "") : "";
+    }
+  };
+
+  /* CSV → rows. Headers are matched loosely so a real dump with long
+     column names still loads: "ISO Number", "Spool No.", "Weld No.",
+     "Weld Type", "Size" / "Dia Inch". */
+  const COLMAP = {
+    iso: ["isonumber", "isono", "iso", "isonumber", "iso num", "رقم الايزو"],
+    spool: ["spoolno", "spoolnumber", "spool", "spoolno.", "spool #"],
+    join: ["spoolto", "jointo", "spooltono", "joinspool", "to spool", "spool2"],
+    weld: ["weldno", "weldnumber", "weld", "weldno.", "weld #"],
+    type: ["weldtype", "type", "shopfield", "shop or field"],
+    size: ["size", "diainch", "dia", "inch", "sizeinch", "diameter"],
+    tp: ["testpackno", "testpacknumber", "testpack", "tp", "tpno", "test pack no"]
+  };
+
+  function normKey(s) {
+    return String(s || "").toLowerCase().replace(/[\s._\-/\\()]+/g, "").trim();
+  }
+
+  function splitCsvLine(line) {
+    const out = [];
+    let cur = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cur += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === "," || ch === ";" || ch === "\t") { out.push(cur); cur = ""; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  function parseCsv(text) {
+    const lines = String(text).replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+    if (!lines.length) return [];
+    const header = splitCsvLine(lines[0]).map(normKey);
+    const idx = {};
+    for (const field of Object.keys(COLMAP)) {
+      idx[field] = header.findIndex((h) => COLMAP[field].includes(h));
+    }
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cells = splitCsvLine(lines[i]);
+      const row = {};
+      for (const field of Object.keys(idx)) {
+        row[field] = idx[field] === -1 ? "" : String(cells[idx[field]] || "").trim();
+      }
+      if (row.iso) rows.push(row);
+    }
+    return { rows, header: lines[0] };
+  }
+
+  /* =====================================================================
+     STATE
+     ===================================================================== */
+
+  const state = {
+    tpQuery: "",
+    iso: "",
+    weld: null,
+    suffix: "", /* C1, C2 or S - what gets appended to the weld number */
+    sfxPicked: false, /* he chose a type himself, FW included, so a weld does not override it */
+    spoolFrom: "",
+    spoolTo: "",
+    inch: "",
+    today: []
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const todayKey = () => {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  };
+
+  const fmtDate = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+
+  const INCH_LABEL = { "1": '1"', "2": '2"', "0.75": '3/4"' };
+  const inchText = (v) => INCH_LABEL[String(v)] || (String(v) === "" ? "" : String(v) + '"');
+
+  function welder() { return localStorage.getItem("fitup.welder") || ""; }
+  function setWelder(v) { localStorage.setItem("fitup.welder", v); }
+
+  function extraWelds() {
+    try { return JSON.parse(localStorage.getItem("fitup.extraWelds") || "[]"); } catch (e) { return []; }
+  }
+  function addExtraWeld(w) {
+    const all = extraWelds();
+    all.push(w);
+    localStorage.setItem("fitup.extraWelds", JSON.stringify(all));
+  }
+
+  function spoolToMap() {
+    try { return JSON.parse(localStorage.getItem("fitup.spoolTo") || "{}") || {}; } catch (e) { return {}; }
+  }
+  function rememberSpoolTo(iso, spool) {
+    if (!iso || !spool) return;
+    const m = spoolToMap();
+    m[iso] = spool;
+    localStorage.setItem("fitup.spoolTo", JSON.stringify(m));
+  }
+  function lastSpoolTo(iso) { return spoolToMap()[String(iso || "")] || ""; }
+
+  function lastInch() { return localStorage.getItem("fitup.lastInch") || ""; }
+  function rememberInch(v) { if (v) localStorage.setItem("fitup.lastInch", String(v)); }
+
+  /* "3/4" and "0.75" are the same inch. Anything he types is read the same
+     way: a plain number or a fraction, with or without the inch mark. */
+  function sizeToInch(size) {
+    const s = String(size || "").trim().replace(/["'\s]/g, "");
+    if (!s) return "";
+    if (s === "¾") return "0.75";
+    const frac = s.match(/^(\d+)\/(\d+)$/);
+    if (frac) {
+      const v = Number(frac[1]) / Number(frac[2]);
+      return isFinite(v) && v > 0 ? String(Number(v.toFixed(4))) : "";
+    }
+    if (/^\d+(\.\d+)?$/.test(s)) return String(Number(s));
+    return "";
+  }
+
+  function nextSpool(iso, spool) {
+    const list = Data.spoolsOf(iso).map((s) => s.spool);
+    if (list.length < 2) return "";
+    const i = list.indexOf(spool);
+    if (i === -1) return "";
+    return list[(i + 1) % list.length];
+  }
+
+  /* The spool a weld closes on: a join column if the dump has one, else the
+     next spool in the ISO's list (wrapping), else his last pick for that ISO. */
+  function toSpoolOf(w) {
+    const from = String(w.spool || "");
+    return String(w.join || "") || nextSpool(w.iso, from) || lastSpoolTo(w.iso) || "";
+  }
+
+  function loadToday() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("fitup.today") || "null");
+      if (saved && saved.date === todayKey()) state.today = saved.rows || [];
+      else state.today = [];
+    } catch (e) { state.today = []; }
+  }
+  function saveToday() {
+    localStorage.setItem("fitup.today", JSON.stringify({ date: todayKey(), rows: state.today }));
+  }
+
+  const rowKey = (iso, base, sfx) =>
+    String(iso || "").trim().toUpperCase() + "|" +
+    String(base || "").trim().toUpperCase() + "|" +
+    String(sfx || "").trim().toUpperCase();
+  function alreadyAdded(iso, base, sfx) {
+    const k = rowKey(iso, base, sfx);
+    /* the row keeps the number and its type apart, so compare the same way:
+       a logged 002C1 is base 002 with type C1, not base 002C1 */
+    return state.today.some((r) => rowKey(r.iso, weldBase(r.weldLabel), r.sfx) === k);
+  }
+
+  /* One weld, one line: the same number with the same type cannot go into the
+     log twice on one ISO. The type is part of the weld, so 002 and 002C1 are
+     two different welds, and so are 007C1, 007C2 and 007S. */
+  function weldIso() { return (state.weld && state.weld.iso) || state.iso; }
+  function isDup() {
+    const w = state.weld;
+    return !!(w && alreadyAdded(weldIso(), weldBase(w.weld), state.suffix));
+  }
+  function renderDupNote(dup) {
+    const note = $("dupHint");
+    if (!note) return;
+    if (!dup) { note.hidden = true; return; }
+    $("dupHintLabel").textContent = weldLabel(state.weld, state.suffix);
+    note.hidden = false;
+  }
+
+  /* The weld number stays the number the dump gives (001, 007). Its type is a
+     separate label on it, shown in the chip: FW until he picks C1, C2 or S,
+     and a shop weld starts on C1. */
+  const SFX = ["C1", "C2", "S"];
+  const weldBase = (n) => String(n || "").trim().replace(/\s*(C1|C2|S)$/i, "");
+  const defaultSfx = (w) => (w && w.type === "field" ? "" : "C1");
+  const sfxText = (sfx) => (SFX.indexOf(String(sfx || "").toUpperCase()) === -1 ? "FW" : String(sfx).toUpperCase());
+
+  function weldLabel(w, sfx) {
+    const base = weldBase(w && w.weld);
+    if (!base) return "";
+    const want = String(sfx || "").toUpperCase();
+    return base + (SFX.indexOf(want) === -1 ? "" : want);
+  }
+
+  /* Weld numbers inside one ISO. A typed number matches as text (so 00 finds
+     001) and by value (so 7 finds 007 and 187); exact hits first. */
+  function searchWelds(iso, q) {
+    const raw = String(q || "").trim().replace(/\s+/g, "");
+    if (!raw) return [];
+    const rawUp = raw.toUpperCase();
+    const num = /^\d+$/.test(raw) ? String(parseInt(raw, 10)) : null;
+    const scored = [];
+    for (const w of Data.welds) {
+      if (String(w.iso) !== String(iso)) continue;
+      const n = weldBase(w.weld);
+      if (!n) continue;
+      const nUp = n.toUpperCase();
+      const nnum = /^\d+$/.test(n) ? String(parseInt(n, 10)) : null;
+      let rank = -1;
+      const take = (r) => { if (r >= 0 && (rank === -1 || r < rank)) rank = r; };
+      if (nUp === rawUp) take(0);
+      else if (nUp.startsWith(rawUp)) take(1);
+      else if (nUp.includes(rawUp)) take(2);
+      if (num && nnum) {
+        if (nnum === num) take(0);
+        else if (nnum.startsWith(num)) take(1);
+        else if (nnum.includes(num)) take(2);
+      }
+      if (rank >= 0) scored.push({ w, rank });
+    }
+    scored.sort((a, b) => a.rank - b.rank || (Number(a.w.weld) || 0) - (Number(b.w.weld) || 0));
+    return scored.slice(0, 12).map((x) => x.w);
+  }
+
+  /* =====================================================================
+     RENDER
+     ===================================================================== */
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function fmtInch(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+  /* the summary line wants the plain number: 23", not 23.00" */
+  function fmtInchShort(n) {
+    const v = Math.round(n * 100) / 100;
+    return Number.isInteger(v) ? String(v) : String(v).replace(/0+$/, "").replace(/\.$/, "");
+  }
+
+  function renderChip() {
+    $("welderVal").textContent = welder() || "—";
+  }
+
+  function tpDigitsOf(v) {
+    return ((String(v || "").match(/(\d+)\s*$/) || [])[1] || "").replace(/^0+(?=\d)/, "");
+  }
+
+  function hideTpResults() {
+    const box = $("tpResults");
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  /* The test pack box lists the packs that match what he is typing. */
+  function renderTpResults(fragment) {
+    const box = $("tpResults");
+    const q = tpDigitsOf(fragment);
+    if (!q) { hideTpResults(); return; }
+    const found = Data.tps()
+      .filter((t) => t.tp.startsWith(q) || t.tp.includes(q))
+      .slice(0, 8);
+    box.hidden = false;
+    if (!found.length) {
+      box.innerHTML = '<div class="results-empty">مفيش تست باك بالرقم <b class="ltr">' + esc(q) + "</b></div>";
+      return;
+    }
+    box.innerHTML = found
+      .map(
+        (t) =>
+          '<button class="result" type="button" data-tp="' + esc(t.tp) + '">' +
+            '<span class="r-tp ltr">' + esc(t.label) + "</span>" +
+            '<span class="r-meta">' + (t.isos.length === 1 ? "أيزو واحد" : t.isos.length + " أيزو") + "</span>" +
+          "</button>"
+      )
+      .join("");
+  }
+
+  function hideIsoResults() {
+    const box = $("isoResults");
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  function renderIsoResults(fragment) {
+    const box = $("isoResults");
+    const q = String(fragment || "").trim();
+    if (!q) { box.hidden = true; box.innerHTML = ""; return; }
+    let found = Data.find(q, state.tpQuery);
+    /* a typed ISO that lives in another test pack still has to turn up */
+    if (!found.length && state.tpQuery) found = Data.find(q, "");
+    box.hidden = false;
+    if (!found.length) {
+      box.innerHTML = '<div class="results-empty">' +
+        (q ? "مفيش أيزو فيه <b class=\"ltr\">" + esc(q) + "</b>" : "مفيش أيزو في التست باك <b class=\"ltr\">" + esc(state.tpQuery) + "</b>") +
+        "</div>";
+      return;
+    }
+    box.innerHTML = found
+      .map((item) => {
+        const up = item.iso.toUpperCase();
+        const at = up.indexOf(q.toUpperCase());
+        const marked = at === -1 ? esc(item.iso)
+          : esc(item.iso.slice(0, at)) + "<mark>" + esc(item.iso.slice(at, at + q.length)) + "</mark>" + esc(item.iso.slice(at + q.length));
+        return (
+          '<button class="result" type="button" data-iso="' + esc(item.iso) + '">' +
+            '<span class="r-iso ltr">' + marked + "</span>" +
+            '<span class="r-meta ltr">' + esc(tpLabel(item.tp, item.iso)) + "</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  /* The type menu under the weld box, opened from the chip: a short vertical
+     list, FW first (the plain number, nothing added), then C1 / C2 / S. */
+  const SFX_OPTS = [
+    { v: "FW", note: "بدون إضافة" },
+    { v: "C1", note: "" },
+    { v: "C2", note: "" },
+    { v: "S", note: "" }
+  ];
+  function renderSfxResults() {
+    const box = $("sfxResults");
+    const cur = state.suffix ? String(state.suffix).toUpperCase() : "FW";
+    box.innerHTML = SFX_OPTS.map((o) => {
+      const picked = cur === o.v;
+      return (
+        '<button class="result' + (picked ? " picked" : "") + '" type="button" data-sfx="' + o.v + '">' +
+          '<span class="r-main">' +
+            '<span class="r-tp ltr">' + o.v + "</span>" +
+            (o.note ? '<span class="r-note">' + o.note + "</span>" : "") +
+          "</span>" +
+          (picked ? '<span class="r-tick">✓</span>' : "") +
+        "</button>"
+      );
+    }).join("");
+    box.hidden = false;
+  }
+
+  function hideSfxResults() {
+    const box = $("sfxResults");
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  function renderWeldResults(fragment) {
+    const box = $("weldResults");
+    const q = String(fragment || "").trim();
+    if (!q || !state.iso) { box.hidden = true; box.innerHTML = ""; syncChipState(); syncKbMode(); return; }
+    const found = searchWelds(state.iso, q);
+    box.hidden = false;
+    syncChipState();
+    syncKbMode();
+    setTimeout(revealList, 30);
+    if (!found.length) {
+      box.innerHTML =
+        '<div class="results-empty">مفيش لحام بالرقم <b class="ltr">' + esc(q) + "</b>" +
+        '<button class="mini-btn" id="manualBtn" type="button">ضيفه يدوي</button></div>';
+      syncKbMode();
+      return;
+    }
+    /* the list hangs under the weld-number box, so it stays on screen with the
+       keyboard up. Each row is the weld as it would be logged: number with the
+       type the chip is on, then its spool and size. A weld already in the log
+       with that type shows مضاف and cannot be picked again. */
+    box.innerHTML = found
+      .map((w) => {
+        /* the row shows the weld as tapping it will log it: with the type the
+           chip is on, or the type it starts on (a shop weld starts C1) */
+        const sfx = state.sfxPicked ? state.suffix : (state.suffix || defaultSfx(w));
+        const added = alreadyAdded(w.iso, weldBase(w.weld), sfx);
+        const size = sizeToInch(w.size);
+        const meta = [w.spool, size ? inchText(size) : ""].filter(Boolean).join(" · ");
+        return (
+          '<button class="result' + (added ? " added" : "") + '" type="button" data-weld="' + esc(w.weld) + '"' +
+            (added ? " disabled" : "") + ">" +
+            '<span class="r-main">' +
+              '<span class="r-weld ltr">' + esc(weldLabel(w, sfx)) + "</span>" +
+              '<span class="r-iso">' + (w.type === "field" ? "فيلد" : "شوب") + "</span>" +
+            "</span>" +
+            (added
+              ? '<span class="r-added">مضاف</span>'
+              : '<span class="r-meta ltr">' + esc(meta) + "</span>") +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  /* the chip is live as soon as there is an ISO and a number in the box, so
+     the type can be changed straight from the list under it */
+  function syncChipState() {
+    const chip = $("sfxChip");
+    if (!chip) return;
+    chip.textContent = sfxText(state.suffix);
+    chip.classList.toggle("set", !!state.suffix);
+    chip.disabled = !state.iso || (!state.weld && !$("weldInput").value.trim());
+  }
+
+  function renderFields() {
+    const item = state.iso ? Data.iso(state.iso) : null;
+    const w = state.weld;
+
+    const tpEl = $("tpInput");
+    if (tpEl && document.activeElement !== tpEl) {
+      if (item && item.tp) tpEl.value = tpLabel(item.tp, state.iso);
+      else if (!state.tpQuery) tpEl.value = "";
+    }
+
+    /* the spool pair and the diameter are typed in by him; what the dump gives
+       is only the starting value, so nothing is overwritten under his finger */
+    const sfEl = $("spoolFrom");
+    if (sfEl && document.activeElement !== sfEl) sfEl.value = w ? state.spoolFrom || "" : "";
+    const stEl = $("spoolTo");
+    if (stEl && document.activeElement !== stEl) stEl.value = w ? state.spoolTo || "" : "";
+
+    /* the type chip inside the weld number box: FW until he picks one */
+    syncChipState();
+
+    const inchEl = $("inchInput");
+    if (inchEl && document.activeElement !== inchEl) inchEl.value = state.inch ? inchText(state.inch) : "";
+
+    const dup = isDup();
+    renderDupNote(dup);
+    $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
+  }
+
+  /* the add button alone, for while he is typing in a field */
+  function updateAddState() {
+    const w = state.weld;
+    const dup = isDup();
+    renderDupNote(dup);
+    $("addBtn").disabled = !(w && state.spoolTo && state.inch) || dup;
+  }
+
+  function renderToday() {
+    const list = $("todayList");
+    const n = state.today.length;
+    if (!n) {
+      list.innerHTML = '<li class="empty">أضف أول لحام</li>';
+    } else {
+      let lastIso = "";
+      list.innerHTML = state.today
+        .map((r, i) => {
+          let head = "";
+          if (r.iso !== lastIso) {
+            lastIso = r.iso;
+            head = '<li class="isohead"><span class="isohead-tag">ISO</span><span class="ltr isohead-val">' + esc(r.iso) + "</span></li>";
+          }
+          return (
+            head +
+            '<li class="row">' +
+              '<span class="row-weld ltr">' + esc(r.weldLabel) + "</span>" +
+              '<span class="row-inch ltr">' + esc(inchText(r.inch)) + "</span>" +
+              '<span class="row-spool ltr">' + esc(r.from) + " + " + esc(r.to) + "</span>" +
+              '<button class="row-del" type="button" data-del="' + i + '" aria-label="حذف">×</button>' +
+            "</li>"
+          );
+        })
+        .join("");
+    }
+    const th = $("theadEl");
+    if (th) th.hidden = !n;
+    const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
+    $("todayMeta").innerHTML = n
+      ? '<bdi class="meta-n">' + n + "</bdi> " + (n >= 2 && n <= 10 ? "لحامات" : "لحام") +
+        '<span class="meta-sep">|</span>' +
+        '<bdi class="meta-inch ltr">' + fmtInchShort(total) + '"</bdi>'
+      : "لا يوجد لحامات";
+    $("copyBtn").disabled = !n;
+    $("exportBtn").disabled = !n;
+    $("shareBtn").disabled = !n;
+    const clr = $("clearAllBtn");
+    if (clr) clr.hidden = !n;
+  }
+
+  /* wipe the whole day in one go: asked first, because there is no undo */
+  function askClearAll() {
+    if (!state.today.length) return;
+    openSheet(
+      "مسح الكل",
+      '<div class="sheet-note" style="margin-top:0">هيتمسح كل لحامات اليوم. مش هينفع ترجع.</div>' +
+      '<div class="sheet-form">' +
+        '<button class="btn btn-danger" id="clearYes" type="button">مسح الكل</button>' +
+        '<button class="btn" id="clearNo" type="button">إلغاء</button>' +
+      "</div>"
+    );
+    $("clearNo").addEventListener("click", closeSheet);
+    $("clearYes").addEventListener("click", () => {
+      state.today = [];
+      saveToday();
+      closeSheet();
+      renderToday();
+      toast("اتمسح الكل");
+    });
+  }
+
+  /* =====================================================================
+     SHEETS
+     ===================================================================== */
+
+  function openSheet(title, html) {
+    $("sheetTitle").textContent = title;
+    $("sheetBody").innerHTML = html;
+    $("sheet").hidden = false;
+    $("scrim").hidden = false;
+  }
+  function closeSheet() {
+    $("sheet").hidden = true;
+    $("scrim").hidden = true;
+    $("sheetBody").innerHTML = "";
+  }
+
+  function openWelderSheet() {
+    openSheet(
+      "بيانات البراد",
+      '<div class="sheet-form">' +
+        '<label class="lbl" for="welderInput">رقم الآي دي</label>' +
+        '<input class="input ltr" id="welderInput" inputmode="numeric" placeholder="23672" value="' + esc(welder()) + '" autocomplete="off">' +
+        '<button class="btn btn-primary" id="welderSave" type="button">حفظ</button>' +
+      "</div>" +
+      '<div class="sheet-note">الرقم بيتحفظ على الموبايل ومش هيتكتب تاني.</div>'
+    );
+    $("welderInput").focus();
+    $("welderSave").addEventListener("click", () => {
+      const v = ($("welderInput").value || "").trim();
+      setWelder(v);
+      renderChip();
+      closeSheet();
+    });
+  }
+
+  /* =====================================================================
+     FLOW
+     ===================================================================== */
+
+  /* A weld the dump does not carry: he types the number and it joins that
+     ISO's welds as a field weld, then everything works the same way. */
+  function addManualWeld(number) {
+    const base = weldBase(String(number || "").trim());
+    if (!state.iso) { toast("اختار الأيزو الأول"); return; }
+    if (!/^\d+$/.test(base)) { toast("اكتب رقم اللحام"); return; }
+    const found = Data.welds.find(
+      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
+    );
+    if (found) { resolveWeld(found); return; }
+    addExtraWeld({ iso: state.iso, weld: base, type: "field", spool: "", join: "", size: "", tp: (Data.iso(state.iso) || {}).tp || "" });
+    Data.load();
+    const made = Data.welds.find(
+      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
+    );
+    if (made) resolveWeld(made);
+    else toast("مش عارف أضيف اللحام ده");
+  }
+
+  function chooseIso(iso) {
+    state.iso = String(iso || "").trim();
+    state.tpQuery = String(((Data.iso(state.iso) || {}).tp) || "").replace(/^0+(?=\d)/, "");
+    state.weld = null;
+    state.suffix = "";
+    state.sfxPicked = false;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    $("isoInput").value = state.iso;
+    $("weldInput").value = "";
+    hideIsoResults();
+    $("weldResults").hidden = true;
+    $("weldResults").innerHTML = "";
+    renderFields();
+  }
+
+  function clearIso() {
+    state.iso = "";
+    state.weld = null;
+    state.suffix = "";
+    state.sfxPicked = false;
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    $("isoInput").value = "";
+    $("weldInput").value = "";
+    hideIsoResults();
+    $("weldResults").hidden = true;
+    $("weldResults").innerHTML = "";
+    renderFields();
+  }
+
+  function resolveWeld(w) {
+    state.weld = w;
+    /* a shop weld is C1 unless he picks another; a field weld starts bare.
+       A type he picked himself, FW included, stays picked when he takes a
+       weld from the list. */
+    if (!state.sfxPicked) state.suffix = defaultSfx(w);
+    state.spoolFrom = String(w.spool || "");
+    state.spoolTo = toSpoolOf(w);
+    state.inch = sizeToInch(w.size) || lastInch() || "1";
+    $("weldInput").value = weldBase(w.weld);
+    $("weldResults").hidden = true;
+    $("weldResults").innerHTML = "";
+    hideSfxResults();
+    renderFields();
+    syncKbMode();
+  }
+
+  function clearWeld() {
+    state.weld = null;
+    state.suffix = "";
+    state.sfxPicked = false;
+    hideSfxResults();
+    state.spoolFrom = "";
+    state.spoolTo = "";
+    state.inch = "";
+    $("weldInput").value = "";
+    $("weldResults").hidden = true;
+    $("weldResults").innerHTML = "";
+    renderFields();
+    syncKbMode();
+  }
+
+  function pushRow(w, from, to, inch) {
+    state.today.push({
+      weld: weldBase(w.weld),
+      weldLabel: weldLabel(w, state.suffix),
+      sfx: state.suffix,
+      iso: w.iso,
+      from: from,
+      to: to,
+      inch: String(inch),
+      type: w.type,
+      tp: (Data.iso(w.iso) || {}).tp || "",
+      at: Date.now()
+    });
+  }
+
+  function addWeld() {
+    if (!state.weld || !state.spoolTo || !state.inch) return;
+    if (isDup()) {
+      renderDupNote(true);
+      toast("اللحام " + weldLabel(state.weld, state.suffix) + " متسجل خلاص في لوج النهاردة");
+      return;
+    }
+    pushRow(state.weld, state.spoolFrom, state.spoolTo, state.inch);
+    rememberSpoolTo(state.iso, state.spoolTo);
+    rememberInch(state.inch);
+    saveToday();
+    renderToday();
+    clearWeld();
+    toast("تم إضافة اللحام");
+  }
+
+  /* =====================================================================
+     EXPORT
+     ===================================================================== */
+
+  function summaryLines() {
+    const n = state.today.length;
+    const th = $("theadEl");
+    if (th) th.hidden = !n;
+    const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
+    return { n, total };
+  }
+
+  function subArea() {
+    if (!state.today.length) return "";
+    const last = state.today[state.today.length - 1].iso;
+    return String(last).split("-")[0] || "";
+  }
+
+  /* ISO shape: <sub area>-<service>-<drawing>-<subline>, e.g.
+     1B03A07-INA-1B03051320-0002. The app always shows the whole number,
+     subline included; only the service code and the area are read off it. */
+  function serviceOf(iso) {
+    const parts = String(iso || "").split("-");
+    const code = parts.length >= 3 ? parts[1] : "";
+    return /^[A-Za-z]{2,4}$/.test(code) ? code.toUpperCase() : "";
+  }
+
+  /* The area is the head of the sub area: 1B03A07 -> 1B03. */
+  function areaOf(iso) {
+    const first = String(iso || "").split("-")[0];
+    const m = first.match(/^(\d[A-Z]\d{2})/);
+    return m ? m[1] : "";
+  }
+
+  /* "TP Number: FUG-3198" — service code plus the test pack number, with the
+     sheet's leading zero dropped (03198 -> 3198). */
+  function tpLabel(tp, iso) {
+    const raw = String(tp || "").trim();
+    if (!raw || raw === "\u2014") return "\u2014";
+    const parts = [areaOf(iso), serviceOf(iso), raw.replace(/^0+(?=\d)/, "")].filter(Boolean);
+    return parts.join("-");
+  }
+
+  function buildText() {
+    /* Layout Bassel set: blocks grouped by test pack, ISOs under their test
+       pack, one "Fw :" line per weld (inch before the spools), the fitter's
+       ID last. Full ISO and full test pack numbers, never shortened. */
+    const cell = (v) => "\u200E" + v + "\u200E";
+
+    const tpOrder = [];
+    const byTp = new Map();
+    for (const r of state.today) {
+      const tp = String(r.tp || "").trim() || "\u2014";
+      let group = byTp.get(tp);
+      if (!group) {
+        group = { tp: tp, isos: [], byIso: new Map() };
+        byTp.set(tp, group);
+        tpOrder.push(group);
+      }
+      let iso = group.byIso.get(r.iso);
+      if (!iso) {
+        iso = { iso: r.iso, rows: [] };
+        group.byIso.set(r.iso, iso);
+        group.isos.push(iso);
+      }
+      iso.rows.push(r);
+    }
+
+    const blocks = tpOrder.map((group) => {
+      const parts = ["TP Number: " + cell(tpLabel(group.tp, group.isos[0] && group.isos[0].iso))];
+      for (const iso of group.isos) {
+        const lines = ["Iso : " + cell(iso.iso)].concat(
+          iso.rows.map((r) => "Fw : " + cell(r.weldLabel) + " | " + cell(inchText(r.inch)) + " | " + cell(r.from + " + " + r.to))
+        );
+        parts.push(lines.join("\n"));
+      }
+      return parts.join("\n\n");
+    });
+
+    return blocks.concat(["ID: " + cell(welder() || "\u2014")]).join("\n\n");
+  }
+
+  function buildCard() {
+    /* Table image, left to right: TP Number | Iso | Fw | inch | Spool.
+       Nested: one test pack block, and inside it one ISO block per ISO -
+       both the TP number and the ISO are shown once and span their welds.
+       The header carries the fitter's ID on the left, the date in the
+       centre and the title on the right. */
+    const dpr = 2;
+    const pad = 24;
+    const headH = 88;
+    const colH = 46;
+    const rowH = 48;
+    const footH = 0; /* the ID moved into the header, so the card ends on the table */
+    const tpGap = 12;
+    const isoGap = 3;
+
+    const cols = [
+      { key: "tp", label: "TP Number", w: 214 },
+      { key: "iso", label: "Iso", w: 324 },
+      { key: "fw", label: "Fw", w: 112 },
+      { key: "inch", label: "inch", w: 90 },
+      { key: "spool", label: "Spool", w: 214 }
+    ];
+    const tableW = cols.reduce((sum, c) => sum + c.w, 0);
+    const W = pad * 2 + tableW;
+    const right = pad + tableW;
+
+    const order = [];
+    const byTp = new Map();
+    for (const r of state.today) {
+      const tp = String(r.tp || "").trim() || "—";
+      let group = byTp.get(tp);
+      if (!group) {
+        group = { tp: tp, isos: [], byIso: new Map() };
+        byTp.set(tp, group);
+        order.push(group);
+      }
+      let iso = group.byIso.get(r.iso);
+      if (!iso) {
+        iso = { iso: r.iso, rows: [] };
+        group.byIso.set(r.iso, iso);
+        group.isos.push(iso);
+      }
+      iso.rows.push(r);
+    }
+
+    let bodyH = 0;
+    order.forEach((group, gi) => {
+      if (gi > 0) bodyH += tpGap;
+      group.isos.forEach((iso, ii) => {
+        if (ii > 0) bodyH += isoGap;
+        bodyH += iso.rows.length * rowH;
+      });
+    });
+    const H = headH + colH + bodyH + footH;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.textBaseline = "middle";
+    ctx.direction = "ltr";
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = "#FAF6EC";
+    ctx.fillRect(0, 0, W, H);
+
+    // header: fitter's ID on the left, date in the centre, title on the right
+    ctx.fillStyle = "#1E6B4F";
+    ctx.fillRect(0, 0, W, headH);
+
+    ctx.direction = "rtl";
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 30px Cairo, sans-serif";
+    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2);
+
+    ctx.direction = "ltr";
+    ctx.textAlign = "center";
+    ctx.font = "400 19px Cairo, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.fillText(fmtDate(new Date()), W / 2, headH / 2);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 23px Cairo, sans-serif";
+    ctx.fillText("ID: " + (welder() || "\u2014"), pad, headH / 2);
+
+    // column anchors, left to right
+    let x = pad;
+    const left = cols.map((c) => {
+      const anchor = x;
+      x += c.w;
+      return anchor;
+    });
+
+    // column header row
+    ctx.fillStyle = "#E7F0E9";
+    ctx.fillRect(0, headH, W, colH);
+    ctx.direction = "ltr";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#1E6B4F";
+    ctx.font = "700 19px Cairo, sans-serif";
+    cols.forEach((c, i) => ctx.fillText(c.label, left[i] + 12, headH + colH / 2));
+
+    // body
+    let y = headH + colH;
+    const weldX = left[2];
+    const weldW = right - weldX;
+
+    order.forEach((group, gi) => {
+      if (gi > 0) {
+        ctx.fillStyle = "#FAF6EC";
+        ctx.fillRect(pad, y, tableW, tpGap);
+        ctx.fillStyle = "#CFE0D4";
+        ctx.fillRect(pad, y + tpGap / 2 - 1, tableW, 2);
+        y += tpGap;
+      }
+      const tpTop = y;
+
+      group.isos.forEach((iso, ii) => {
+        if (ii > 0) {
+          ctx.fillStyle = "#FAF6EC";
+          ctx.fillRect(left[1], y, right - left[1], isoGap);
+          ctx.fillStyle = "#C7DACC";
+          ctx.fillRect(left[1], y + isoGap / 2 - 1, right - left[1], 2);
+          y += isoGap;
+        }
+        const isoTop = y;
+        const tint = ii % 2 === 1 ? "#FAF8F0" : "#FFFFFF";
+
+        iso.rows.forEach((r, ri) => {
+          ctx.fillStyle = tint;
+          ctx.fillRect(weldX, y, weldW, rowH);
+          if (ri > 0) {
+            ctx.fillStyle = "#E9E4D6";
+            ctx.fillRect(weldX, y, weldW, 1);
+          }
+          const mid = y + rowH / 2;
+
+          ctx.direction = "ltr";
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#1E6B4F";
+          ctx.font = "700 21px Cairo, sans-serif";
+          ctx.fillText(r.weldLabel, left[2] + 12, mid);
+
+
+          ctx.fillStyle = "#33413A";
+          ctx.font = "400 20px Cairo, sans-serif";
+          ctx.fillText(inchText(r.inch), left[3] + 12, mid);
+          ctx.fillText(r.from + " + " + r.to, left[4] + 12, mid);
+
+          y += rowH;
+        });
+
+        // the ISO cell: covers exactly its own welds, label on its first row
+        ctx.fillStyle = "#F6FAF7";
+        ctx.fillRect(left[1], isoTop, cols[1].w, y - isoTop);
+        ctx.fillStyle = "#DDE7DF";
+        ctx.fillRect(left[1] + cols[1].w - 1, isoTop, 1, y - isoTop);
+
+        ctx.direction = "ltr";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#1D2A23";
+        ctx.font = "600 20px Cairo, sans-serif";
+        ctx.fillText(iso.iso, left[1] + 14, isoTop + rowH / 2);
+      });
+
+      // the test pack cell: spans the whole pack, label on its first row
+      ctx.fillStyle = "#EEF5EF";
+      ctx.fillRect(left[0], tpTop, cols[0].w, y - tpTop);
+      ctx.fillStyle = "#CFE0D4";
+      ctx.fillRect(left[0] + cols[0].w - 1, tpTop, 1, y - tpTop);
+
+      ctx.direction = "ltr";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#1E6B4F";
+      ctx.font = "700 21px Cairo, sans-serif";
+      ctx.fillText(tpLabel(group.tp, group.isos[0] && group.isos[0].iso), left[0] + 14, tpTop + rowH / 2);
+    });
+
+    // light column rules across the weld columns, and the frame
+    const bodyTop = headH + colH;
+    const bodyBot = H - footH;
+    ctx.fillStyle = "#EDE8DA";
+    [3, 4].forEach((i) => ctx.fillRect(left[i], bodyTop, 1, bodyBot - bodyTop));
+    ctx.fillStyle = "#DDE7DF";
+    ctx.fillRect(pad, bodyTop, tableW, 1);
+    ctx.fillRect(pad, bodyBot - 1, tableW, 1);
+
+    return canvas.toDataURL("image/png");
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  /* تصدير is the image itself: one tap builds the table and saves it */
+  function cardName() { return "fit-up-" + todayKey() + ".png"; }
+
+  function cardBlob() {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        c.getContext("2d").drawImage(img, 0, 0);
+        c.toBlob((b) => resolve(b), "image/png");
+      };
+      img.onerror = () => resolve(null);
+      img.src = buildCard();
+    });
+  }
+
+  async function downloadImage() {
+    if (!state.today.length) return;
+    const blob = await cardBlob();
+    if (!blob) { toast("مش عارف أعمل الصورة"); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cardName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast("تم تنزيل الصورة");
+  }
+
+  /* مشاركة: the phone's own share sheet with the image attached, so WhatsApp is
+     first in the list; text on its own goes straight into WhatsApp */
+  async function shareToday() {
+    if (!state.today.length) return;
+    const text = buildText();
+    const blob = await cardBlob();
+    const file = blob ? new File([blob], cardName(), { type: "image/png" }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: text });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    /* no picture to hand over: the text goes straight into WhatsApp */
+    const w = window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+    if (!w) toast("المتصفح ده مش بيدعم المشاركة، استخدم تصدير صورة أو نسخ");
+  }
+
+  async function copyText() {
+    if (!state.today.length) return;
+    const text = buildText();
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("تم النسخ");
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("تم النسخ");
+    }
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 1600);
+  }
+
+  /* =====================================================================
+     WIRING
+     ===================================================================== */
+
+  function wire() {
+    $("welderChip").addEventListener("click", openWelderSheet);
+
+    /* The test pack box is the filter: type it first and the ISO list narrows
+       to that pack; pick an ISO and the pack fills itself in. Editing it while
+       an ISO is open corrects that ISO's test pack for good. */
+    const tpInput = $("tpInput");
+    let tpDebounce = null;
+
+    tpInput.addEventListener("input", () => {
+      clearTimeout(tpDebounce);
+      tpDebounce = setTimeout(() => {
+        state.tpQuery = tpDigitsOf(tpInput.value);
+        renderTpResults(tpInput.value);
+      }, 90);
+    });
+
+    const pickTp = (target) => {
+      const btn = target.closest("[data-tp]");
+      if (!btn) return;
+      const tp = btn.dataset.tp;
+      const pack = Data.tps().find((t) => t.tp === tp);
+      state.tpQuery = tp;
+      tpInput.value = pack ? pack.label : tp;
+      hideTpResults();
+      tpInput.blur();
+      const openTp = state.iso ? String((Data.iso(state.iso) || {}).tp || "").replace(/^0+(?=\d)/, "") : "";
+      if (openTp && !openTp.startsWith(tp)) {
+        state.iso = "";
+        state.weld = null;
+        state.spoolFrom = "";
+        state.spoolTo = "";
+        state.inch = "";
+        $("isoInput").value = "";
+        $("weldInput").value = "";
+        hideIsoResults();
+        $("weldResults").hidden = true;
+        $("weldResults").innerHTML = "";
+      }
+      renderFields();
+    };
+
+    /* mousedown lands before the input's blur hides the list */
+    $("tpResults").addEventListener("mousedown", (e) => pickTp(e.target));
+    $("tpResults").addEventListener("click", (e) => pickTp(e.target));
+
+    tpInput.addEventListener("change", () => {
+      const digits = tpDigitsOf(tpInput.value);
+      state.tpQuery = digits;
+      hideTpResults();
+      if (state.iso && digits) {
+        const map = Object.assign({}, Data.tpMap || {});
+        map[state.iso] = digits;
+        Data.setTpMap(map);
+        toast("تم حفظ التست باك");
+      }
+      tpInput.blur();
+      renderFields();
+      renderToday();
+    });
+
+    tpInput.addEventListener("focus", () => renderTpResults(tpInput.value));
+
+    const isoInput = $("isoInput");
+    let isoDebounce = null;
+
+    isoInput.addEventListener("input", (e) => {
+      const v = e.target.value;
+      clearTimeout(isoDebounce);
+      isoDebounce = setTimeout(() => {
+        const t = v.trim();
+        if (state.iso && t.toUpperCase() !== state.iso.toUpperCase()) {
+          state.iso = "";
+          state.weld = null;
+          state.spoolFrom = "";
+          state.spoolTo = "";
+          state.inch = "";
+          renderFields();
+        }
+        if (t) {
+          const exact = Data.isos.find((x) => x.iso.toUpperCase() === t.toUpperCase());
+          if (exact) { chooseIso(exact.iso); return; }
+        }
+        renderIsoResults(t);
+      }, 90);
+    });
+
+    isoInput.addEventListener("focus", (e) => { if (e.target.value.trim() && !state.iso) renderIsoResults(e.target.value); });
+
+    $("isoResults").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-iso]");
+      if (!btn) return;
+      chooseIso(btn.dataset.iso);
+    });
+
+    const weldInput = $("weldInput");
+    let weldDebounce = null;
+
+    weldInput.addEventListener("input", (e) => {
+      const v = e.target.value;
+      clearTimeout(weldDebounce);
+      weldDebounce = setTimeout(() => {
+        if (!state.iso) { renderWeldResults(""); return; }
+        if (state.weld) {
+          state.weld = null;
+          state.spoolFrom = "";
+          state.spoolTo = "";
+          state.inch = "";
+          renderFields();
+        }
+        /* the list stays open under the box and he taps the weld he means,
+           so an exact number does not jump into the row on its own */
+        renderWeldResults(v.trim());
+      }, 90);
+    });
+
+    weldInput.addEventListener("focus", (e) => { if (e.target.value.trim() && !state.weld) renderWeldResults(e.target.value); });
+
+    weldInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !state.iso) return;
+      const found = searchWelds(state.iso, weldInput.value);
+      if (found.length === 1) { e.preventDefault(); resolveWeld(found[0]); }
+    });
+
+    $("weldResults").addEventListener("click", (e) => {
+      if (e.target.closest("#manualBtn")) { addManualWeld(weldInput.value); return; }
+      const btn = e.target.closest("[data-weld]");
+      if (!btn || btn.disabled) return;
+      const weld = Data.welds.find(
+        (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(btn.dataset.weld)
+      );
+      if (weld) resolveWeld(weld);
+    });
+
+    /* the chip in the weld box opens the three types */
+    $("sfxChip").addEventListener("click", () => {
+      if (!state.iso || (!state.weld && !$("weldInput").value.trim())) return;
+      if (!$("sfxResults").hidden) { hideSfxResults(); syncKbMode(); return; }
+      renderSfxResults();
+      syncKbMode();
+      setTimeout(revealSfx, 30);
+    });
+
+    $("sfxResults").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-sfx]");
+      if (!btn) return;
+      /* FW is a choice of its own: the number stays bare, nothing added */
+      const v = String(btn.dataset.sfx || "").toUpperCase();
+      state.suffix = v === "FW" ? "" : v;
+      state.sfxPicked = true;
+      hideSfxResults();
+      syncKbMode();
+      renderFields();
+      if (!$("weldResults").hidden) renderWeldResults($("weldInput").value);
+    });
+
+    document.addEventListener("click", (e) => {
+      if ($("sfxResults").hidden) return;
+      if (e.target.closest("#sfxResults") || e.target.closest("#sfxChip")) return;
+      hideSfxResults();
+    });
+
+    /* diameter: typed over; the shown 2" or 3/4" is just his starting value */
+    const inchInput = $("inchInput");
+    inchInput.addEventListener("focus", () => inchInput.select());
+    inchInput.addEventListener("input", () => {
+      state.inch = sizeToInch(inchInput.value);
+      updateAddState();
+    });
+    inchInput.addEventListener("blur", () => {
+      state.inch = sizeToInch(inchInput.value);
+      renderFields();
+      if (state.inch) rememberInch(state.inch);
+    });
+
+    /* both spool boxes are typed over too */
+    [["spoolFrom", "spoolFrom"], ["spoolTo", "spoolTo"]].forEach(([id, key]) => {
+      const el = $(id);
+      el.addEventListener("focus", () => el.select());
+      el.addEventListener("input", () => {
+        state[key] = el.value.trim().toUpperCase();
+        updateAddState();
+      });
+      el.addEventListener("blur", () => {
+        el.value = state[key] || "";
+        updateAddState();
+      });
+    });
+
+    $("addBtn").addEventListener("click", addWeld);
+
+    $("todayList").addEventListener("click", (e) => {
+      const del = e.target.closest("[data-del]");
+      if (!del) return;
+      state.today.splice(Number(del.dataset.del), 1);
+      saveToday();
+      renderToday();
+    });
+
+    $("clearAllBtn").addEventListener("click", askClearAll);
+    $("copyBtn").addEventListener("click", copyText);
+    $("exportBtn").addEventListener("click", downloadImage);
+    $("shareBtn").addEventListener("click", shareToday);
+
+    $("sheetClose").addEventListener("click", closeSheet);
+    $("scrim").addEventListener("click", closeSheet);
+
+    $("sheetBody").addEventListener("click", (e) => {
+      const wb = e.target.closest("[data-weld]");
+      if (wb) {
+        const weld = Data.welds.find(
+          (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(wb.dataset.weld)
+        );
+        if (weld) { resolveWeld(weld); closeSheet(); }
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      closeSheet();
+    });
+  }
+
+  /* =====================================================================
+     KEYBOARD
+     On a phone the keyboard covers the bottom half, so while a field is
+     focused the add button sits just above it and the field scrolls itself
+     clear of the top bar and of that button.
+     ===================================================================== */
+
+  const vv = window.visualViewport || null;
+
+  function kbHeight() {
+    if (!vv) return 0;
+    return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  }
+
+  function syncKb() {
+    const kb = kbHeight();
+    document.documentElement.style.setProperty("--kb", kb + "px");
+  }
+
+  function isField(el) {
+    return !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName || "");
+  }
+
+  /* put the field he is typing in the band between the top bar and the
+     floating add button, so neither of them covers it, and the list under it
+     has room. Instant, so a second call measures the real position. */
+  function reveal(el) {
+    const box = el.closest(".f") || el;
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    let bottom = window.innerHeight;
+    if (vv) bottom = Math.min(bottom, vv.height + vv.offsetTop);
+    if (document.documentElement.classList.contains("kb")) {
+      bottom = Math.min(bottom, $("addBtn").getBoundingClientRect().top - 6);
+    }
+    const r = box.getBoundingClientRect();
+    let delta = 0;
+    if (r.top < top) delta = r.top - top - 2;
+    else if (r.bottom > bottom) delta = Math.min(r.bottom - bottom + 2, r.top - top - 2);
+    if (delta) { quietScroll(450); window.scrollBy({ top: delta, behavior: "auto" }); }
+  }
+
+  /* the list hangs under the number box: if it runs under the floating add
+     button, nudge it up, but never push the number box off the top */
+  function revealList() {
+    const box = $("weldResults");
+    if (!box || box.hidden) return;
+    const field = $("weldInput").closest(".f");
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    const bottom = Math.min(window.innerHeight, $("addBtn").getBoundingClientRect().top - 6);
+    const r = box.getBoundingClientRect();
+    if (r.bottom <= bottom) return;
+    const room = Math.max(0, field.getBoundingClientRect().top - top);
+    quietScroll(450);
+    window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
+  }
+
+  /* the type menu opens from the chip: keep all four rows clear of the add
+     button, the same way the weld list does */
+  function revealSfx() {
+    const box = $("sfxResults");
+    if (!box || box.hidden) return;
+    const field = $("weldInput").closest(".f");
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    const bottom = Math.min(window.innerHeight, $("addBtn").getBoundingClientRect().top - 6);
+    const r = box.getBoundingClientRect();
+    if (r.bottom <= bottom) return;
+    const room = Math.max(0, field.getBoundingClientRect().top - top);
+    quietScroll(450);
+    window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
+  }
+
+  /* typing mode: a field is focused, the weld list or the type menu is open
+     under the box. In it the add button rides at the bottom of the screen and
+     the bottom bar steps aside, so the row and its lists are never behind the
+     keyboard. */
+  let typingPaused = false;
+  function kbMode() {
+    return !typingPaused && (isField(document.activeElement) || !$("weldResults").hidden || !$("sfxResults").hidden);
+  }
+  function syncKbMode() {
+    document.documentElement.classList.toggle("kb", kbMode());
+    quietScroll(300);
+    syncKb();
+  }
+
+  /* a small × inside each entry box, shown while he is in the field and there
+     is something to clear: one tap empties it instead of holding backspace */
+  function wireClear() {
+    document.querySelectorAll(".card.entry .fbox input").forEach((input) => {
+      const box = input.closest(".fbox");
+      const chip = box.querySelector(".sfxchip");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "clr";
+      btn.setAttribute("aria-label", "مسح");
+      btn.textContent = "×";
+      btn.hidden = true;
+      if (chip) box.insertBefore(btn, chip);
+      else box.appendChild(btn);
+
+      const sync = () => {
+        btn.hidden = !(document.activeElement === input && input.value.trim() !== "");
+      };
+      input.addEventListener("input", sync);
+      input.addEventListener("focus", sync);
+      input.addEventListener("blur", () => setTimeout(sync, 60));
+      btn.addEventListener("pointerdown", (e) => e.preventDefault());
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        sync();
+      });
+    });
+  }
+
+  /* our own scrolling must not be mistaken for his */
+  let quietScrollUntil = 0;
+  function quietScroll(ms) { quietScrollUntil = Date.now() + ms; }
+
+  function wireKeyboard() {
+    /* the moment he scrolls, typing mode ends: the bottom bar comes back and
+       the add button returns to its place in the card */
+    window.addEventListener("scroll", () => {
+      if (Date.now() < quietScrollUntil) return;
+      if (!document.documentElement.classList.contains("kb")) return;
+      typingPaused = true;
+      syncKbMode();
+    }, { passive: true });
+
+    document.addEventListener("focusin", (e) => {
+      if (!isField(e.target)) return;
+      typingPaused = false;
+      syncKbMode();
+      /* the keyboard slides in, so measure and reveal once it has settled */
+      setTimeout(() => { syncKbMode(); reveal(e.target); }, 300);
+      setTimeout(() => { syncKbMode(); reveal(e.target); }, 650);
+    });
+    document.addEventListener("focusout", () => {
+      setTimeout(syncKbMode, 80);
+    });
+    if (vv) {
+      vv.addEventListener("resize", syncKb);
+      vv.addEventListener("scroll", syncKb);
+    }
+    window.addEventListener("resize", syncKb);
+    syncKb();
+  }
+
+  /* =====================================================================
+     BOOT
+     ===================================================================== */
+
+  function boot() {
+    Data.load();
+    loadToday();
+    wire();
+    wireClear();
+    wireKeyboard();
+    renderChip();
+    renderFields();
+    renderToday();
+    if (!welder()) setTimeout(openWelderSheet, 350);
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+})();

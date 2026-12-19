@@ -632,28 +632,59 @@
     if (!n) {
       list.innerHTML = '<li class="empty">أضف أول لحام</li>';
     } else {
-      let lastIso = "";
-      list.innerHTML = state.today
-        .map((r, i) => {
-          let head = "";
-          if (r.iso !== lastIso) {
-            lastIso = r.iso;
-            head = '<li class="isohead"><span class="isohead-tag">ISO</span><span class="ltr isohead-val">' + esc(r.iso) + "</span></li>";
-          }
-          return (
-            head +
-            '<li class="row">' +
-              '<span class="row-weld ltr">' + esc(r.weldLabel) + "</span>" +
-              '<span class="row-inch ltr">' + esc(inchText(r.inch)) + "</span>" +
-              '<span class="row-spool ltr">' + esc(r.from) + " + " + esc(r.to) + "</span>" +
-              '<button class="row-del" type="button" data-del="' + i + '" aria-label="حذف">×</button>' +
-            "</li>"
-          );
-        })
+      /* the table the export draws, folded to the phone: the test pack is a
+         box around its ISOs, each ISO a box around its own welds, and the
+         welds sit under FW | DI/IN | Spool, read left to right */
+      const packs = [];
+      state.today.forEach((r, i) => {
+        const tp = String(r.tp || "").trim();
+        let pack = packs[packs.length - 1];
+        if (!pack || pack.tp !== tp) {
+          pack = { tp: tp, label: tp ? tpLabel(tp, r.iso) : "", isos: [] };
+          packs.push(pack);
+        }
+        let iso = pack.isos[pack.isos.length - 1];
+        if (!iso || iso.iso !== r.iso) {
+          iso = { iso: r.iso, rows: [] };
+          pack.isos.push(iso);
+        }
+        iso.rows.push({ r: r, i: i });
+      });
+
+      const rowHtml = (row) =>
+        '<div class="row">' +
+          '<span class="row-weld ltr">' + esc(row.r.weldLabel) + "</span>" +
+          '<span class="row-inch ltr">' + esc(inchText(row.r.inch)) + "</span>" +
+          '<span class="row-spool ltr">' + esc(row.r.from) + " + " + esc(row.r.to) + "</span>" +
+          '<button class="row-del" type="button" data-del="' + row.i + '" aria-label="حذف">×</button>' +
+        "</div>";
+
+      list.innerHTML = packs
+        .map((pack) =>
+          '<li class="tpblock">' +
+            (pack.label
+              ? '<div class="tphead"><span class="tphead-tag">TP</span>' +
+                '<span class="ltr tphead-val">' + esc(pack.label) + "</span></div>"
+              : "") +
+            pack.isos
+              .map((iso) =>
+                '<div class="isoblock">' +
+                  '<div class="isohead"><span class="isohead-tag">ISO</span>' +
+                  '<span class="ltr isohead-val">' + esc(iso.iso) + "</span></div>" +
+                  '<div class="isocols" aria-hidden="true">' +
+                    '<span class="th-fw">FW</span>' +
+                    '<span class="th-in">DI/IN</span>' +
+                    '<span class="th-spool">Spool</span>' +
+                    '<span class="th-del"></span>' +
+                  "</div>" +
+                  iso.rows.map(rowHtml).join("") +
+                "</div>"
+              )
+              .join("") +
+          "</li>"
+        )
         .join("");
     }
-    const th = $("theadEl");
-    if (th) th.hidden = !n;
     const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
     $("todayMeta").innerHTML = n
       ? '<bdi class="meta-n">' + n + "</bdi> " + (n >= 2 && n <= 10 ? "لحامات" : "لحام") +
@@ -848,8 +879,6 @@
 
   function summaryLines() {
     const n = state.today.length;
-    const th = $("theadEl");
-    if (th) th.hidden = !n;
     const total = state.today.reduce((s, r) => s + Number(r.inch || 0), 0);
     return { n, total };
   }
@@ -942,8 +971,8 @@
     const cols = [
       { key: "tp", label: "TP Number", w: 214 },
       { key: "iso", label: "Iso", w: 324 },
-      { key: "fw", label: "Fw", w: 112 },
-      { key: "inch", label: "inch", w: 90 },
+      { key: "fw", label: "FW", w: 112 },
+      { key: "inch", label: "DI/IN", w: 104 },
       { key: "spool", label: "Spool", w: 214 }
     ];
     const tableW = cols.reduce((sum, c) => sum + c.w, 0);

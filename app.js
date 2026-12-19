@@ -256,6 +256,7 @@
     iso: "",
     weld: null,
     suffix: "", /* C1, C2 or S - what gets appended to the weld number */
+    sfxPicked: false, /* he chose a type himself, FW included, so a weld does not override it */
     spoolFrom: "",
     spoolTo: "",
     inch: "",
@@ -497,15 +498,29 @@
       .join("");
   }
 
-  /* C1 / C2 / S under the weld box, opened from the chip */
+  /* The type menu under the weld box, opened from the chip: a short vertical
+     list, FW first (the plain number, nothing added), then C1 / C2 / S. */
+  const SFX_OPTS = [
+    { v: "FW", note: "بدون إضافة" },
+    { v: "C1", note: "" },
+    { v: "C2", note: "" },
+    { v: "S", note: "" }
+  ];
   function renderSfxResults() {
     const box = $("sfxResults");
-    const cur = String(state.suffix || "").toUpperCase();
-    box.innerHTML = SFX.map((v) =>
-      '<button class="result' + (cur === v ? " picked" : "") + '" type="button" data-sfx="' + v + '">' +
-        '<span class="r-tp ltr">' + v + "</span>" +
-      "</button>"
-    ).join("");
+    const cur = state.suffix ? String(state.suffix).toUpperCase() : "FW";
+    box.innerHTML = SFX_OPTS.map((o) => {
+      const picked = cur === o.v;
+      return (
+        '<button class="result' + (picked ? " picked" : "") + '" type="button" data-sfx="' + o.v + '">' +
+          '<span class="r-main">' +
+            '<span class="r-tp ltr">' + o.v + "</span>" +
+            (o.note ? '<span class="r-note">' + o.note + "</span>" : "") +
+          "</span>" +
+          (picked ? '<span class="r-tick">✓</span>' : "") +
+        "</button>"
+      );
+    }).join("");
     box.hidden = false;
   }
 
@@ -540,7 +555,7 @@
       .map((w) => {
         /* the row shows the weld as tapping it will log it: with the type the
            chip is on, or the type it starts on (a shop weld starts C1) */
-        const sfx = state.suffix || defaultSfx(w);
+        const sfx = state.sfxPicked ? state.suffix : (state.suffix || defaultSfx(w));
         const added = alreadyAdded(w.iso, weldBase(w.weld), sfx);
         const size = sizeToInch(w.size);
         const meta = [w.spool, size ? inchText(size) : ""].filter(Boolean).join(" · ");
@@ -706,6 +721,7 @@
     state.tpQuery = String(((Data.iso(state.iso) || {}).tp) || "").replace(/^0+(?=\d)/, "");
     state.weld = null;
     state.suffix = "";
+    state.sfxPicked = false;
     state.spoolFrom = "";
     state.spoolTo = "";
     state.inch = "";
@@ -721,6 +737,7 @@
     state.iso = "";
     state.weld = null;
     state.suffix = "";
+    state.sfxPicked = false;
     state.spoolFrom = "";
     state.spoolTo = "";
     state.inch = "";
@@ -735,9 +752,9 @@
   function resolveWeld(w) {
     state.weld = w;
     /* a shop weld is C1 unless he picks another; a field weld starts bare.
-       A type he already picked in the chip stays picked when he takes a weld
-       from the list. */
-    state.suffix = state.suffix || defaultSfx(w);
+       A type he picked himself, FW included, stays picked when he takes a
+       weld from the list. */
+    if (!state.sfxPicked) state.suffix = defaultSfx(w);
     state.spoolFrom = String(w.spool || "");
     state.spoolTo = toSpoolOf(w);
     state.inch = sizeToInch(w.size) || lastInch() || "1";
@@ -752,6 +769,7 @@
   function clearWeld() {
     state.weld = null;
     state.suffix = "";
+    state.sfxPicked = false;
     hideSfxResults();
     state.spoolFrom = "";
     state.spoolTo = "";
@@ -1299,16 +1317,21 @@
     /* the chip in the weld box opens the three types */
     $("sfxChip").addEventListener("click", () => {
       if (!state.iso || (!state.weld && !$("weldInput").value.trim())) return;
-      if (!$("sfxResults").hidden) { hideSfxResults(); return; }
+      if (!$("sfxResults").hidden) { hideSfxResults(); syncKbMode(); return; }
       renderSfxResults();
+      syncKbMode();
+      setTimeout(revealSfx, 30);
     });
 
     $("sfxResults").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-sfx]");
       if (!btn) return;
-      /* tapping the chosen one again puts it back to FW */
-      state.suffix = state.suffix === btn.dataset.sfx ? "" : btn.dataset.sfx;
+      /* FW is a choice of its own: the number stays bare, nothing added */
+      const v = String(btn.dataset.sfx || "").toUpperCase();
+      state.suffix = v === "FW" ? "" : v;
+      state.sfxPicked = true;
       hideSfxResults();
+      syncKbMode();
       renderFields();
       if (!$("weldResults").hidden) renderWeldResults($("weldInput").value);
     });
@@ -1437,12 +1460,29 @@
     window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
   }
 
-  /* typing mode: a field is focused or the weld list is open under the box.
-     In it the add button rides at the bottom of the screen and the bottom bar
-     steps aside, so the row and its list are never behind the keyboard. */
+  /* the type menu opens from the chip: keep all four rows clear of the add
+     button, the same way the weld list does */
+  function revealSfx() {
+    const box = $("sfxResults");
+    if (!box || box.hidden) return;
+    const field = $("weldInput").closest(".f");
+    const bar = document.querySelector(".topbar");
+    const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 6;
+    const bottom = Math.min(window.innerHeight, $("addBtn").getBoundingClientRect().top - 6);
+    const r = box.getBoundingClientRect();
+    if (r.bottom <= bottom) return;
+    const room = Math.max(0, field.getBoundingClientRect().top - top);
+    quietScroll(450);
+    window.scrollBy({ top: Math.min(r.bottom - bottom + 2, room), behavior: "auto" });
+  }
+
+  /* typing mode: a field is focused, the weld list or the type menu is open
+     under the box. In it the add button rides at the bottom of the screen and
+     the bottom bar steps aside, so the row and its lists are never behind the
+     keyboard. */
   let typingPaused = false;
   function kbMode() {
-    return !typingPaused && (isField(document.activeElement) || !$("weldResults").hidden);
+    return !typingPaused && (isField(document.activeElement) || !$("weldResults").hidden || !$("sfxResults").hidden);
   }
   function syncKbMode() {
     document.documentElement.classList.toggle("kb", kbMode());

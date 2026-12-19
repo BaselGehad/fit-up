@@ -885,31 +885,36 @@ body {
 
 .grid2 > *, .spair > * { min-width: 0; }
 
-/* the type menu: three small choices in a row under the weld box */
+/* the type menu: a short vertical list under the weld box */
 #sfxResults {
-  display: flex;
-  gap: 6px;
+  display: block;
   margin-top: 7px;
   padding: 0;
-  border: 0;
-  background: none;
-  overflow: visible;
-  justify-content: flex-start;
-}
-#sfxResults .result {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 54px;
-  min-height: 38px;
-  padding: 0 12px;
-  justify-content: center;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #fff;
+  overflow: hidden;
 }
-#sfxResults .result .r-tp { font-size: 13px; font-weight: 700; color: var(--ink); }
-#sfxResults .result.picked { background: var(--green); border-color: var(--green); }
-#sfxResults .result.picked .r-tp { color: #fff; }
+#sfxResults .result {
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 11px;
+  justify-content: flex-start;
+  gap: 8px;
+  border: 0;
+  border-top: 1px solid #F0F2F1;
+  border-radius: 0;
+  background: #fff;
+}
+#sfxResults .result:first-child { border-top: 0; }
+#sfxResults .result .r-main { flex-direction: row; align-items: baseline; gap: 7px; }
+#sfxResults .result .r-tp { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+#sfxResults .result .r-note { font-size: 11px; color: var(--muted); }
+#sfxResults .result .r-tick { margin-right: auto; margin-left: 0; font-size: 13px; font-weight: 800; color: var(--green); }
+#sfxResults .result.picked { background: var(--green); }
+#sfxResults .result.picked .r-tp,
+#sfxResults .result.picked .r-note,
+#sfxResults .result.picked .r-tick { color: #fff; }
 
 /* the weld is already in today's log: one line, no dialog */
 .dupnote {

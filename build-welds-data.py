@@ -1,31 +1,47 @@
 #!/usr/bin/env python3
-"""Build data/welds.b03.js for Progress from the B03 weld dump.
+"""Build Progress's data from the B03 weld dump.
 
-The app ships its own copy of the weld data, so the search works with no
-upload: this script turns the sheet into one compact JavaScript file, grouped
-per ISO and already in weld order.
+The app never loads the whole dump. It loads an index first - the ISO list,
+the test pack map and the spool map - and then, only when an ISO is opened,
+the one shard file that carries that ISO's welds.
 
     python3 build-welds-data.py "Weld Dump 1B03 - 06.12.2026 (one row per weld).xlsx"
 
-Output: welds.b03.js (next to index.html)
+The dump can be an .xlsx (needs openpyxl) or a .csv exported from the sheet.
+Writes, next to this script:
 
-  window.PROGRESS_DATA = {
-    tps:   ["14-1B03-P-000-41-CHP-PTJ-02894-A", ...],   test pack names
-    isos:  ["1B03R02-CHP-1B03096001-0001", ...],        ISO numbers, sorted
-    iso:   [[tpIndex, firstWeld, weldCount], ...],      one row per ISO
-    welds: [["004", "SP002", 0, 4], ...],               weld, spool, 0=shop
-  }                                                     1=field, diameter
+  welds.b03.index.js    window.PROGRESS_INDEX = {
+                          v, area, source, built, rows, shard,
+                          tps:    [test pack name, ...],
+                          isos:   [ISO number, ...],        sorted
+                          iso:    [tpIndex, ...],           one per ISO, -1 = none
+                          spool:  [spool name, ...],
+                          sps:    [[spoolId, ...], ...]     one per ISO
+                        }
+
+  welds.b03.001.js      (window.PROGRESS_SHARDS = window.PROGRESS_SHARDS || {})["001"] = {
+  ...                     b: first ISO index this shard covers,
+  welds.b03.072.js        n: [weld count per ISO, in ISO order],
+                          w: [["004", spoolId, 0 = shop / 1 = field, diameter], ...]
+                        }
+
+A shard holds 100 ISOs, so opening an ISO fetches about 35 KB instead of the
+whole 3.6 MB dump. Rows are grouped per ISO and already in weld order, so the
+app builds an ISO's welds and spools the first time that ISO is opened.
 """
+import csv
+import datetime
 import json
 import os
 import re
 import sys
-import datetime
+
+SHARD = 100  # ISOs per shard file
 
 try:
     import openpyxl
 except ImportError:
-    sys.exit("openpyxl is needed: pip install openpyxl")
+    openpyxl = None
 
 
 def col_index(header):
@@ -56,10 +72,25 @@ def weld_key(w):
     return (0, int(m.group(1)), m.group(2)) if m else (1, 0, w)
 
 
-def main(path, out_path):
+def read_rows(path):
+    """Rows of the first sheet, header first, as tuples."""
+    if path.lower().endswith(".csv"):
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for row in csv.reader(f):
+                if any(str(c).strip() for c in row):
+                    yield tuple(row)
+        return
+    if openpyxl is None:
+        sys.exit("openpyxl is needed for .xlsx: pip install openpyxl")
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     ws = wb[wb.sheetnames[0]]
-    rows = ws.iter_rows(values_only=True)
+    for row in ws.iter_rows(values_only=True):
+        yield row
+
+
+def transform(rows):
+    """The dump's rows -> the index and the shard payloads."""
+    rows = iter(rows)
     header = next(rows)
     idx = col_index(header)
 
@@ -75,6 +106,8 @@ def main(path, out_path):
         weld = str(r[idx["weld"]] or "").strip()
         shop = str(r[idx["shop"]] or "").strip().upper()
         dia = r[idx["dia"]]
+        if isinstance(dia, str) and re.match(r"^-?\d+(\.\d+)?$", dia.strip()):
+            dia = float(dia.strip())  # a CSV gives every cell as text
         if isinstance(dia, float) and dia.is_integer():
             dia = int(dia)
         entry = per_iso.setdefault(iso, {"tp": tp, "welds": []})
@@ -83,6 +116,7 @@ def main(path, out_path):
         entry["welds"].append([weld, spool, 1 if shop.startswith("F") else 0, dia])
 
     isos = sorted(per_iso)
+
     tp_names = []
     tp_at = {}
     for iso in isos:
@@ -91,40 +125,99 @@ def main(path, out_path):
             tp_at[tp] = len(tp_names)
             tp_names.append(tp)
 
-    index = []
+    spool_names = []
+    spool_at = {}
+    tp_index = []
+    per_iso_spools = []
+    shards = []
+    base = 0
+    counts = []
     welds = []
     for iso in isos:
         entry = per_iso[iso]
-        ws_sorted = sorted(entry["welds"], key=lambda w: weld_key(w[0]))
         tp = entry["tp"]
-        index.append([tp_at[tp] if tp else -1, len(welds), len(ws_sorted)])
-        welds.extend(ws_sorted)
+        tp_index.append(tp_at[tp] if tp else -1)
 
-    data = {
-        "v": 1,
+        seen = []
+        for w in entry["welds"]:
+            name = w[1].upper()
+            if not name:
+                continue
+            if name not in spool_at:
+                spool_at[name] = len(spool_names)
+                spool_names.append(name)
+            if spool_at[name] not in seen:
+                seen.append(spool_at[name])
+        per_iso_spools.append(seen)
+
+        rows_sorted = sorted(entry["welds"], key=lambda w: weld_key(w[0]))
+        counts.append(len(rows_sorted))
+        for w in rows_sorted:
+            name = w[1].upper()
+            welds.append([w[0], spool_at[name] if name else -1, w[2], w[3]])
+
+        if len(counts) == SHARD:
+            shards.append({"b": base, "n": counts, "w": welds})
+            base += len(counts)
+            counts = []
+            welds = []
+    if counts:
+        shards.append({"b": base, "n": counts, "w": welds})
+
+    index = {
+        "v": 2,
         "area": "B03",
-        "source": re.sub(r"-[0-9a-f]{8}(?=\.[a-z]+$)", "", os.path.basename(path)),
-        "built": datetime.date.today().isoformat(),
         "rows": total,
+        "shard": SHARD,
         "tps": tp_names,
         "isos": isos,
-        "iso": index,
-        "welds": welds,
+        "iso": tp_index,
+        "spool": spool_names,
+        "sps": per_iso_spools,
     }
-    body = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write("/* Progress — B03 weld data. Generated by tools/build-welds-data.py")
-        f.write(" from " + data["source"] + ". Do not edit by hand. */\n")
-        f.write("window.PROGRESS_DATA=" + body + ";\n")
-    print("rows %d, isos %d, test packs %d, file %.1f MB" % (
-        total, len(isos), len(tp_names), os.path.getsize(out_path) / 1048576))
+    return index, shards
+
+
+def write(path, head, body):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(head)
+        f.write(body)
+        f.write("\n")
+    return os.path.getsize(path)
+
+
+def main(src, out_dir):
+    index, shards = transform(read_rows(src))
+    index["source"] = re.sub(r"-[0-9a-f]{8}(?=\.[a-z]+$)", "", os.path.basename(src))
+    index["built"] = datetime.date.today().isoformat()
+
+    tag = "/* Progress - B03 %s. Generated by build-welds-data.py from %s. Do not edit by hand. */\n"
+    index_size = write(
+        os.path.join(out_dir, "welds.b03.index.js"),
+        tag % ("index", index["source"]),
+        "window.PROGRESS_INDEX=" + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";",
+    )
+
+    biggest = 0
+    for i, shard in enumerate(shards, 1):
+        sid = "%03d" % i
+        size = write(
+            os.path.join(out_dir, "welds.b03.%s.js" % sid),
+            tag % ("welds, shard %s of %03d" % (sid, len(shards)), index["source"]),
+            '(window.PROGRESS_SHARDS=window.PROGRESS_SHARDS||{})["%s"]=%s;'
+            % (sid, json.dumps(shard, ensure_ascii=False, separators=(",", ":"))),
+        )
+        biggest = max(biggest, size)
+
+    print("rows %d, isos %d, test packs %d, spools %d" % (
+        index["rows"], len(index["isos"]), len(index["tps"]), len(index["spool"])))
+    print("index %.1f KB, %d shards, biggest shard %.1f KB" % (
+        index_size / 1024.0, len(shards), biggest / 1024.0))
 
 
 if __name__ == "__main__":
     src = sys.argv[1] if len(sys.argv) > 1 else None
     if not src:
         sys.exit(__doc__)
-    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "welds.b03.js")
-    main(src, dst)
+    out_dir = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__))
+    main(src, out_dir)

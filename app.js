@@ -1258,53 +1258,82 @@
     }
   }
 
-  function drawCode(ctx, code, x, y, m) {
+  function drawCode(ctx, code, x, y, boxSize) {
+    /* the code is drawn into an exact square: the module size is the square
+       divided by the modules plus their quiet zone, and every edge snaps to
+       half a pixel so the modules stay crisp on the 2x canvas */
     const n = code.n;
     const quiet = 2;
-    const box = (n + quiet * 2) * m;
+    const m = boxSize / (n + quiet * 2);
+    const snap = (v) => Math.round(v * 2) / 2;
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(x, y, box, box);
+    ctx.fillRect(x, y, boxSize, boxSize);
     ctx.fillStyle = "#16302B";
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
-        if (code.qr.isDark(r, c)) ctx.fillRect(x + (c + quiet) * m, y + (r + quiet) * m, m, m);
+        if (!code.qr.isDark(r, c)) continue;
+        const x0 = snap(x + (c + quiet) * m);
+        const x1 = snap(x + (c + quiet + 1) * m);
+        const y0 = snap(y + (r + quiet) * m);
+        const y1 = snap(y + (r + quiet + 1) * m);
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       }
     }
-    return box;
+    return boxSize;
   }
 
   function buildCard() {
-    /* Table image, left to right: TP Number | Iso | Fw | inch | Spool.
-       Nested: one test pack block, and inside it one ISO block per ISO -
-       both the TP number and the ISO are shown once and span their welds.
-       The header carries the fitter's ID on the left, the date in the
-       centre and the title on the right.
-
-       Every column is measured from the values it holds, so a long test pack
-       number or ISO widens its own column instead of running into the next
-       one. A value too wide for the card (a test pack listing several packs,
-       say) is broken over lines inside its cell, and the cell's first row
-       grows to hold them: no text ever crosses into another column. */
+    /* The card Bassel approved (Dec 22): a cream header with the code and the
+       fitter's ID on the left and the title with the date on the right, a thin
+       green rule under it, then one box per test pack - a light grey bar with
+       the pack number, and inside it one block per ISO: the ISO number on a
+       pale strip, then a small table (FW | DI/IN | SPOOL) with one row per
+       weld. No counters, no "TEST PACK" label, no summary line: the card ends
+       on the last box. */
     const dpr = 2;
-    const pad = 24;
-    const code = cardCode();
-    const codeM = 2;
-    const codeBox = code ? (code.n + 4) * codeM : 0;
-    const headH = Math.max(88, codeBox + 18);
-    const colH = 46;
-    const rowH = 48;
-    const footH = 0; /* the ID moved into the header, so the card ends on the table */
-    const tpGap = 12;
-    const isoGap = 3;
-    const cellPad = 14; /* text starts this far into its cell */
-    const cellGap = 14; /* and stops this far before the next column */
-    const F_TP = "700 21px Cairo, sans-serif";
-    const F_ISO = "600 20px Cairo, sans-serif";
-    const F_WELD = "700 21px Cairo, sans-serif";
+    const W = 760;
+    const pad = 40;
+    const boxPad = 26;
+    const headH = 144;
+    const ruleH = 2;
+    const bodyTopGap = 28;
+    const boxGap = 26;
+    const tpBarH = 64;
+    const isoStripH = 48;
+    const theadH = 40;
+    const rowH = 56;
+    const footPad = 28;
+    const radius = 9;
+
+    const innerW = W - pad * 2;
+    const tableW = innerW - boxPad * 2;
+    /* FW takes about a third of the row, DI/IN a fifth, the spools the rest */
+    const colW = [Math.round(tableW * 0.3264), Math.round(tableW * 0.199)];
+    colW.push(tableW - colW[0] - colW[1]);
+    const colAt = [pad + boxPad, pad + boxPad + colW[0], pad + boxPad + colW[0] + colW[1]];
+
+    const F_TITLE = "700 42px Cairo, sans-serif";
+    const F_DATE = "400 19px Cairo, sans-serif";
+    const F_ID = "400 18px Cairo, sans-serif";
+    const F_TP = "400 24px Cairo, sans-serif";
+    const F_ISO = "400 20px Cairo, sans-serif";
+    const F_HEAD = "400 15px Cairo, sans-serif";
+    const F_FW = "700 20px Cairo, sans-serif";
     const F_BODY = "400 20px Cairo, sans-serif";
-    const F_HEAD = "700 19px Cairo, sans-serif";
-    const tpLH = 27;
-    const isoLH = 26;
+
+    const C_CREAM = "#FCFAF4";
+    const C_GREEN = "#1E6B4F";
+    const C_INK = "#222C28";
+    const C_SPOOL = "#465A50";
+    const C_LABEL = "#969E98";
+    const C_DATE = "#4A6E5E";
+    const C_ID = "#707672";
+    const C_BORDER = "#E9ECE9";
+    const C_BAR = "#F6F7F6";
+    const C_STRIP = "#FAFBFA";
+    const C_RULE = "#F1F3F1";
+
+    const code = cardCode();
 
     /* the blocks, before any measuring: one test pack, its ISOs, their welds */
     const order = [];
@@ -1326,8 +1355,6 @@
       iso.rows.push(r);
     }
 
-    const tpTextOf = (group) => tpLabel(group.tp, group.isos[0] && group.isos[0].iso);
-
     /* a throwaway context measures text in the very font a cell draws with */
     const mctx = document.createElement("canvas").getContext("2d");
     const widthOf = (text, font) => {
@@ -1335,90 +1362,68 @@
       return mctx.measureText(String(text)).width;
     };
 
-    /* the widest value each column has to hold, its header included */
-    const need = {
-      tp: widthOf("TP Number", F_HEAD),
-      iso: widthOf("Iso", F_HEAD),
-      fw: widthOf("FW", F_HEAD),
-      inch: widthOf("DI/IN", F_HEAD),
-      spool: widthOf("Spool", F_HEAD)
-    };
-    order.forEach((group) => {
-      need.tp = Math.max(need.tp, widthOf(tpTextOf(group), F_TP));
-      group.isos.forEach((iso) => {
-        need.iso = Math.max(need.iso, widthOf(iso.iso, F_ISO));
-        iso.rows.forEach((r) => {
-          need.fw = Math.max(need.fw, widthOf(r.weldLabel, F_WELD));
-          need.inch = Math.max(need.inch, widthOf(inchText(r.inch), F_BODY));
-          need.spool = Math.max(need.spool, widthOf(r.from + " + " + r.to, F_BODY));
-        });
-      });
-    });
-
-    /* the widths the card always had are the floor, so an ordinary day looks
-       exactly as before; the cap keeps a freak number from stretching the
-       picture off the screen - past it the text wraps inside its cell */
-    const TP_MAX = 560;
-    const ISO_MAX = 500;
-    const cols = [
-      { key: "tp", label: "TP Number", w: Math.min(TP_MAX, Math.max(214, Math.ceil(need.tp) + cellPad + cellGap)) },
-      { key: "iso", label: "Iso", w: Math.min(ISO_MAX, Math.max(324, Math.ceil(need.iso) + cellPad + cellGap)) },
-      { key: "fw", label: "FW", w: Math.max(112, Math.ceil(need.fw) + 12 + 12) },
-      { key: "inch", label: "DI/IN", w: Math.max(104, Math.ceil(need.inch) + 12 + 12) },
-      { key: "spool", label: "Spool", w: Math.max(214, Math.ceil(need.spool) + 12 + 12) }
-    ];
-    const tableW = cols.reduce((sum, c) => sum + c.w, 0);
-    const W = pad * 2 + tableW;
-    const right = pad + tableW;
-
-    /* break a value into lines that fit its cell. A test pack that lists
-       several packs breaks between them (after a comma); a single long number
-       breaks after a dash, and inside a run with neither only as a last
-       resort. Nothing is ever cut off. */
+    /* break a value into lines that fit its cell: after a comma, then between
+       the spools of a "SP001 + SP002" list, then after a dash, and by single
+       characters only as a last resort. Nothing is ever cut off. */
     const wrapText = (text, font, maxW) => {
       const s = String(text);
       if (widthOf(s, font) <= maxW) return [s];
       const lines = [];
+      const flush = (line) => {
+        const t = String(line).replace(/\s+$/, "");
+        if (t) lines.push(t);
+      };
       s.split(/(?<=,)/).forEach((seg) => {
-        if (widthOf(seg, font) <= maxW) { lines.push(seg); return; }
+        if (widthOf(seg, font) <= maxW) { flush(seg); return; }
         let line = "";
-        seg.split(/(?<=-)/).forEach((tok) => {
+        const tokens = seg.match(/[^\s+]+(?:\s*\+\s*)?/g) || [seg];
+        tokens.forEach((tok) => {
           if (widthOf(line + tok, font) <= maxW) { line += tok; return; }
-          if (line) { lines.push(line); line = ""; }
+          flush(line);
+          line = "";
           if (widthOf(tok, font) <= maxW) { line = tok; return; }
-          for (const ch of tok) {
-            if (line && widthOf(line + ch, font) > maxW) { lines.push(line); line = ""; }
-            line += ch;
-          }
+          tok.split(/(?<=-)/).forEach((part) => {
+            if (widthOf(line + part, font) <= maxW) { line += part; return; }
+            flush(line);
+            line = "";
+            if (widthOf(part, font) <= maxW) { line = part; return; }
+            for (const ch of part) {
+              if (line && widthOf(line + ch, font) > maxW) { flush(line); line = ""; }
+              line += ch;
+            }
+          });
         });
-        if (line) lines.push(line);
+        flush(line);
       });
       return lines.length ? lines : [s];
     };
 
-    /* the lines each spanning cell carries, and the room its first row needs */
-    const blocks = order.map((group) => {
-      const tpText = tpTextOf(group);
-      const tpLines = wrapText(tpText, F_TP, cols[0].w - cellPad - cellGap);
-      const isos = group.isos.map((iso, ii) => {
-        const isoLines = wrapText(iso.iso, F_ISO, cols[1].w - cellPad - cellGap);
-        const heights = iso.rows.map(() => rowH);
-        heights[0] = Math.max(heights[0], isoLines.length * isoLH + 12);
-        if (ii === 0) heights[0] = Math.max(heights[0], tpLines.length * tpLH + 12);
-        return { iso: iso.iso, rows: iso.rows, isoLines: isoLines, heights: heights };
+    const LINE = 24; /* line height inside a wrapped cell */
+    const CELL = 2; /* text inset inside its column */
+
+    const boxes = order.map((group) => {
+      const tpText = tpLabel(group.tp, group.isos[0] && group.isos[0].iso);
+      const tpLines = wrapText(tpText, F_TP, tableW - boxPad);
+      const tpHeight = Math.max(tpBarH, tpLines.length * 32 + 26);
+      const isos = group.isos.map((iso) => {
+        const isoLines = wrapText(iso.iso, F_ISO, tableW - boxPad);
+        const stripH = Math.max(isoStripH, isoLines.length * 26 + 22);
+        const rows = iso.rows.map((r) => {
+          const fw = wrapText(r.weldLabel, F_FW, colW[0] - CELL * 2);
+          const inch = wrapText(inchText(r.inch), F_BODY, colW[1] - CELL * 2);
+          const spool = wrapText(r.from + " + " + r.to, F_BODY, colW[2] - CELL * 2);
+          const n = Math.max(fw.length, inch.length, spool.length);
+          return { fw: fw, inch: inch, spool: spool, h: Math.max(rowH, n * LINE + 32) };
+        });
+        const rowsH = rows.reduce((sum, x) => sum + x.h, 0);
+        return { isoLines: isoLines, stripH: stripH, rows: rows, height: stripH + theadH + rowsH };
       });
-      return { tpText: tpText, tpLines: tpLines, isos: isos };
+      const bodyH = isos.reduce((sum, x) => sum + x.height, 0);
+      return { tpLines: tpLines, tpHeight: tpHeight, isos: isos, height: tpHeight + 1 + 5 + bodyH };
     });
 
-    let bodyH = 0;
-    blocks.forEach((block, bi) => {
-      if (bi > 0) bodyH += tpGap;
-      block.isos.forEach((iso, ii) => {
-        if (ii > 0) bodyH += isoGap;
-        iso.heights.forEach((h) => { bodyH += h; });
-      });
-    });
-    const H = headH + colH + bodyH + footH;
+    const stackH = boxes.reduce((sum, b) => sum + b.height, 0) + boxGap * Math.max(0, boxes.length - 1);
+    const H = headH + ruleH + bodyTopGap + stackH + (boxes.length ? footPad : 0);
 
     const canvas = document.createElement("canvas");
     canvas.width = W * dpr;
@@ -1429,146 +1434,114 @@
     ctx.direction = "ltr";
     ctx.textAlign = "left";
 
-    ctx.fillStyle = "#FAF6EC";
-    ctx.fillRect(0, 0, W, H);
-
-    // header: fitter's ID on the left, date in the centre, title on the right
-    ctx.fillStyle = "#1E6B4F";
+    /* header: the code and the fitter's ID on the left, title and date right */
+    ctx.fillStyle = C_CREAM;
     ctx.fillRect(0, 0, W, headH);
+
+    let qrBox = 0;
+    if (code) {
+      qrBox = drawCode(ctx, code, pad + 5, 19, 76);
+    }
+
+    ctx.textAlign = "center";
+    ctx.font = F_ID;
+    ctx.fillStyle = C_ID;
+    ctx.fillText("ID " + (welder() || "—"), pad + 5 + qrBox / 2, 119);
 
     ctx.direction = "rtl";
     ctx.textAlign = "right";
+    ctx.fillStyle = C_GREEN;
+    ctx.font = F_TITLE;
+    ctx.fillText("إنتاجية البرادة", W - pad, 53);
+
+    ctx.direction = "ltr";
+    ctx.fillStyle = C_DATE;
+    ctx.font = F_DATE;
+    ctx.fillText(fmtDate(new Date()), W - pad, 96);
+
+    /* the thin green rule, and the white body it opens */
+    ctx.fillStyle = C_GREEN;
+    ctx.fillRect(0, headH, W, ruleH);
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 30px Cairo, sans-serif";
-    ctx.fillText("إنتاجية البرادة", W - pad, headH / 2);
+    ctx.fillRect(0, headH + ruleH, W, H - headH - ruleH);
 
-    ctx.direction = "ltr";
-    ctx.textAlign = "center";
-    ctx.font = "400 19px Cairo, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,.85)";
-    ctx.fillText(fmtDate(new Date()), W / 2, headH / 2);
+    let y = headH + ruleH + bodyTopGap;
 
-    let idX = pad;
-    if (code) {
-      drawCode(ctx, code, pad, (headH - codeBox) / 2, codeM);
-      idX = pad + codeBox + 14;
-    }
+    boxes.forEach((box) => {
+      const top = y;
+      ctx.save();
+      roundRect(ctx, pad, top, innerW, box.height, radius);
+      ctx.clip();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(pad, top, innerW, box.height);
 
-    ctx.direction = "ltr";
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 23px Cairo, sans-serif";
-    ctx.fillText("ID: " + (welder() || "\u2014"), idX, headH / 2);
-
-    // column anchors, left to right
-    let x = pad;
-    const left = cols.map((c) => {
-      const anchor = x;
-      x += c.w;
-      return anchor;
-    });
-
-    // column header row
-    ctx.fillStyle = "#E7F0E9";
-    ctx.fillRect(0, headH, W, colH);
-    ctx.direction = "ltr";
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#1E6B4F";
-    ctx.font = F_HEAD;
-    cols.forEach((c, i) => ctx.fillText(c.label, left[i] + 12, headH + colH / 2));
-
-    // body
-    let y = headH + colH;
-    const weldX = left[2];
-    const weldW = right - weldX;
-
-    blocks.forEach((block, bi) => {
-      if (bi > 0) {
-        ctx.fillStyle = "#FAF6EC";
-        ctx.fillRect(pad, y, tableW, tpGap);
-        ctx.fillStyle = "#CFE0D4";
-        ctx.fillRect(pad, y + tpGap / 2 - 1, tableW, 2);
-        y += tpGap;
-      }
-      const tpTop = y;
-
-      block.isos.forEach((iso, ii) => {
-        if (ii > 0) {
-          ctx.fillStyle = "#FAF6EC";
-          ctx.fillRect(left[1], y, right - left[1], isoGap);
-          ctx.fillStyle = "#C7DACC";
-          ctx.fillRect(left[1], y + isoGap / 2 - 1, right - left[1], 2);
-          y += isoGap;
-        }
-        const isoTop = y;
-        const tint = ii % 2 === 1 ? "#FAF8F0" : "#FFFFFF";
-
-        iso.rows.forEach((r, ri) => {
-          const h = iso.heights[ri];
-          ctx.fillStyle = tint;
-          ctx.fillRect(weldX, y, weldW, h);
-          if (ri > 0) {
-            ctx.fillStyle = "#E9E4D6";
-            ctx.fillRect(weldX, y, weldW, 1);
-          }
-          const mid = y + h / 2;
-
-          ctx.direction = "ltr";
-          ctx.textAlign = "left";
-          ctx.fillStyle = "#1E6B4F";
-          ctx.font = F_WELD;
-          ctx.fillText(r.weldLabel, left[2] + 12, mid);
-
-          ctx.fillStyle = "#33413A";
-          ctx.font = F_BODY;
-          ctx.fillText(inchText(r.inch), left[3] + 12, mid);
-          ctx.fillText(r.from + " + " + r.to, left[4] + 12, mid);
-
-          y += h;
-        });
-
-        // the ISO cell: covers exactly its own welds, label on its first row
-        ctx.fillStyle = "#F6FAF7";
-        ctx.fillRect(left[1], isoTop, cols[1].w, y - isoTop);
-        ctx.fillStyle = "#DDE7DF";
-        ctx.fillRect(left[1] + cols[1].w - 1, isoTop, 1, y - isoTop);
-
-        ctx.direction = "ltr";
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#1D2A23";
-        ctx.font = F_ISO;
-        const isoMid = isoTop + iso.heights[0] / 2;
-        const isoShift = ((iso.isoLines.length - 1) / 2) * isoLH;
-        iso.isoLines.forEach((line, li) => {
-          ctx.fillText(line, left[1] + 14, isoMid - isoShift + li * isoLH);
-        });
-      });
-
-      // the test pack cell: spans the whole pack, label on its first row
-      ctx.fillStyle = "#EEF5EF";
-      ctx.fillRect(left[0], tpTop, cols[0].w, y - tpTop);
-      ctx.fillStyle = "#CFE0D4";
-      ctx.fillRect(left[0] + cols[0].w - 1, tpTop, 1, y - tpTop);
+      /* the pack number on its own grey bar */
+      ctx.fillStyle = C_BAR;
+      ctx.fillRect(pad, top, innerW, box.tpHeight);
+      ctx.fillStyle = C_BORDER;
+      ctx.fillRect(pad, top + box.tpHeight, innerW, 1);
 
       ctx.direction = "ltr";
       ctx.textAlign = "left";
-      ctx.fillStyle = "#1E6B4F";
+      ctx.fillStyle = C_GREEN;
       ctx.font = F_TP;
-      const tpMid = tpTop + block.isos[0].heights[0] / 2;
-      const tpShift = ((block.tpLines.length - 1) / 2) * tpLH;
-      block.tpLines.forEach((line, li) => {
-        ctx.fillText(line, left[0] + 14, tpMid - tpShift + li * tpLH);
+      const tpMid = top + box.tpHeight / 2;
+      const tpShift = ((box.tpLines.length - 1) / 2) * 32;
+      box.tpLines.forEach((line, li) => {
+        ctx.fillText(line, pad + boxPad, tpMid - tpShift + li * 32);
       });
-    });
 
-    // light column rules across the weld columns, and the frame
-    const bodyTop = headH + colH;
-    const bodyBot = H - footH;
-    ctx.fillStyle = "#EDE8DA";
-    [3, 4].forEach((i) => ctx.fillRect(left[i], bodyTop, 1, bodyBot - bodyTop));
-    ctx.fillStyle = "#DDE7DF";
-    ctx.fillRect(pad, bodyTop, tableW, 1);
-    ctx.fillRect(pad, bodyBot - 1, tableW, 1);
+      let by = top + box.tpHeight + 1 + 7;
+
+      box.isos.forEach((iso) => {
+        /* the ISO number on a pale strip */
+        ctx.fillStyle = C_STRIP;
+        ctx.fillRect(pad, by, innerW, iso.stripH);
+        ctx.fillStyle = C_INK;
+        ctx.font = F_ISO;
+        const isoMid = by + iso.stripH / 2 + 5;
+        const isoShift = ((iso.isoLines.length - 1) / 2) * 26;
+        iso.isoLines.forEach((line, li) => {
+          ctx.fillText(line, pad + boxPad, isoMid - isoShift + li * 26);
+        });
+        by += iso.stripH;
+
+        /* the column headings */
+        ctx.fillStyle = C_LABEL;
+        ctx.font = F_HEAD;
+        ctx.letterSpacing = "1.2px";
+        ["FW", "DI/IN", "SPOOL"].forEach((label, ci) => {
+          ctx.fillText(label, colAt[ci], by + theadH / 2);
+        });
+        ctx.letterSpacing = "0px";
+        by += theadH;
+
+        iso.rows.forEach((row, ri) => {
+          const mid = by + row.h / 2;
+          [row.fw, row.inch, row.spool].forEach((lines, ci) => {
+            ctx.font = ci === 0 ? F_FW : F_BODY;
+            ctx.fillStyle = ci === 2 ? C_SPOOL : C_INK;
+            const shift = ((lines.length - 1) / 2) * LINE;
+            lines.forEach((line, li) => {
+              ctx.fillText(line, colAt[ci] + CELL, mid - shift + li * LINE);
+            });
+          });
+          if (ri < iso.rows.length - 1) {
+            ctx.fillStyle = C_RULE;
+            ctx.fillRect(pad + boxPad, by + row.h - 1, tableW, 1);
+          }
+          by += row.h;
+        });
+      });
+
+      ctx.restore();
+      ctx.strokeStyle = C_BORDER;
+      ctx.lineWidth = 1;
+      roundRect(ctx, pad + 0.5, top + 0.5, innerW - 1, box.height - 1, radius);
+      ctx.stroke();
+
+      y = top + box.height + boxGap;
+    });
 
     return canvas.toDataURL("image/png");
   }

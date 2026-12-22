@@ -28,54 +28,46 @@ The welder's ID is entered once and kept on the device. Today's list is kept per
 
 ## Data
 
-The B03 weld dump ships with the app as `welds.b03.part1..6.js`: 169,026 welds on 7,158 ISOs and 1,942 test packs, loaded with the page. It is split into six files so each one stays small. Nothing is uploaded and nothing is typed in twice. Search reads it directly: the test pack box, the ISO box (which also takes a spool number) and the weld list of the open ISO all come from that file.
+The B03 weld dump ships with the app in two layers. The page loads the **index**
+first - 7,158 ISOs, 1,942 test packs and the spool map, about 400 KB (65 KB over
+the wire) - and an ISO's welds arrive in their own small file only when that ISO
+is opened: 100 ISOs per file, about 35 KB each. Nothing is uploaded and nothing
+is typed in twice.
 
-The file is generated from the sheet, never edited by hand:
+```
+welds.b03.index.js    the ISO list, the test pack map, the spool map
+welds.b03.001.js ...  the welds, 100 ISOs per file (72 files)
+```
+
+The files are generated from the sheet, never edited by hand:
 
 ```bash
 python3 build-welds-data.py "Weld Dump 1B03 - 06.12.2026 (one row per weld).xlsx"
 ```
 
-Rows are grouped per ISO and already in weld order, so the app builds an ISO's welds and spools the first time that ISO is opened. Each row carries: ISO, test pack, weld number, spool, shop or field (`S`/`F` in the sheet), diameter in inches. The sheet has no join column, so the second spool is the fitter's pick.
+The dump can be the `.xlsx` (needs openpyxl) or a `.csv` exported from it. The
+script prints the row, ISO, test pack and shard counts. When the dump is
+re-exported, run it again and commit the new index and shard files.
 
-When the dump is re-exported, run the script again and commit the new part files (the script prints the script tags to keep in `index.html`).
+Each weld row carries: weld number, spool, shop or field (`S`/`F` in the sheet),
+diameter in inches. Rows are grouped per ISO and already in weld order. The
+sheet has no join column, so the second spool is the fitter's pick.
 
-## Files
-
-```
-index.html           markup and screens
-styles.css           theme (cream + green), mobile-first
-app.js               data layer, flow, export
-welds.b03.part*.js   the B03 weld data (generated, 6 files)
-build-welds-data.py  sheet to the part files
-qrcode.js            the code in the corner of the exported card
-fonts/               Cairo (bundled, so the app works offline)
-```
-
---------|---------|
-| `iso` | ISO number — the search list and the weld list are built from it |
-| `weld` | weld number |
-| `type` | `shop` / `field` (shop gets C1 automatically) |
-| `spool` | the spool the weld sits on — filled in by default |
-| `join` | the spool it joins — offered in the second-spool pick |
-| `size` | inch |
-| `tp` | test pack number — optional, only if the export carries it |
-
-Headers are matched loosely (`ISO Number`, `Spool No.`, `Weld No.`, `Weld Type`, `Size` / `Dia Inch`, `Testpack No.`), so a real export loads without renaming columns. The spools offered for the second pick are the distinct spools that ISO has in the weld dump.
-
-The test pack number normally lives in the Spool Dump, not the Weld Dump. When the weld dump has no test pack column, load the Spool Dump as well (second drop zone on the Files screen): the app reads `ISO Number` + `Testpack No.` from it and maps each ISO to its test pack. Without it, welds group under `TP Number: —`.
-
-Open **الملفات** in the top bar and drop the files once — they are stored in the browser on the device and never uploaded anywhere. No data ships with the app and there are no demo rows: until a file is loaded the app shows nothing to pick from.
-
-The data layer is one seam: `Data.load()` / `Data.build()` in `app.js` turn the flat rows into `{ iso, welds, spools, tp }`. Nothing in the UI reads a file or a column name directly.
+The data layer is one seam in `app.js`: `Data.load()` builds the index,
+`Data.ensure(iso)` fetches that ISO's shard once, and `Data.iso(iso).welds` /
+`.spools` read it. Nothing in the UI reads a file or a column name directly.
 
 ## Files
 
 ```
-index.html      markup and screens
-styles.css      theme (cream + green), mobile-first
-app.js          data layer, flow, export
-fonts/          Cairo (bundled, so the app works offline)
+index.html            markup and screens
+styles.css            theme (cream + green), mobile-first
+app.js                data layer, flow, export
+welds.b03.index.js    the index (generated)
+welds.b03.0??.js      one shard per 100 ISOs (generated, 72 files)
+build-welds-data.py   sheet to the index and the shards
+qrcode.js             the code in the corner of the exported card
+fonts/                Cairo (bundled, so the app works offline)
 ```
 
 ---

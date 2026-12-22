@@ -12,22 +12,28 @@
      DATA
      ===================================================================== */
 
-  /* The shipped weld data arrives in a few files, each one slice of the
-     same ISO list. They are joined here once, keeping the order. */
-  function mergeParts() {
-    if (typeof window === "undefined") return null;
-    const parts = window.PROGRESS_DATA_PARTS;
-    if (parts && parts.length) {
-      const out = { meta: (parts[0] && parts[0].meta) || {}, tps: (parts[0] && parts[0].tps) || [], isos: [], iso: [], welds: [] };
-      for (const p of parts) {
-        const at = out.welds.length;
-        for (const iso of (p.isos || [])) out.isos.push(iso);
-        for (const row of (p.iso || [])) out.iso.push([row[0], (row[1] || 0) + at, row[2] || 0]);
-        for (const w of (p.welds || [])) out.welds.push(w);
-      }
-      return out;
-    }
-    return window.PROGRESS_DATA || null;
+  /* The page loads the index only: the ISO list, the test pack map and the
+     spool map. An ISO's welds live in one shard file, fetched the first time
+     that ISO is opened, so opening the app no longer carries the whole dump. */
+  const INDEX = (typeof window !== "undefined" && window.PROGRESS_INDEX) || null;
+
+  /* One shard, fetched by adding its script tag: that works offline from disk
+     too, where fetch() on a file:// page would be refused. */
+  function loadShard(id) {
+    return new Promise((resolve, reject) => {
+      const have = window.PROGRESS_SHARDS && window.PROGRESS_SHARDS[id];
+      if (have) { resolve(have); return; }
+      const s = document.createElement("script");
+      s.src = "welds.b03." + id + ".js";
+      s.async = true;
+      s.onload = () => {
+        const shard = (window.PROGRESS_SHARDS || {})[id];
+        if (shard) resolve(shard);
+        else reject(new Error("shard " + id + " is empty"));
+      };
+      s.onerror = () => reject(new Error("shard " + id + " did not load"));
+      document.head.appendChild(s);
+    });
   }
 
   const Data = {
@@ -39,12 +45,14 @@
     builtin: null,
     welds: [],
     spoolIndex: new Map(),
+    shards: {},
+    shardLoads: {},
 
     load() {
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
       try { this.tpMap = JSON.parse(localStorage.getItem("fitup.tp") || "{}") || {}; } catch (e) { this.tpMap = {}; }
-      const builtin = mergeParts();
+      const builtin = INDEX;
       if (builtin && builtin.isos && builtin.isos.length) {
         this.builtin = builtin;
         this.rows = null;
@@ -197,8 +205,10 @@
       const B = this.builtin;
       const tps = B.tps || [];
       const names = B.isos || [];
-      const index = B.iso || [];
-      const rows = B.welds || [];
+      const tpAt = B.iso || [];
+      const spoolNames = B.spool || [];
+      const spools = B.sps || [];
+      const perShard = B.shard || 100;
       const self = this;
 
       const lazy = (item) => {
@@ -215,18 +225,23 @@
         return item;
       };
 
+      const shardOf = (i) => {
+        const id = String(Math.floor(i / perShard) + 1);
+        return id.length >= 3 ? id : "000".slice(id.length) + id;
+      };
+
       this.isos = [];
       this.byIso = new Map();
       this.welds = [];
       this.spoolIndex = new Map();
 
       for (let i = 0; i < names.length; i++) {
-        const row = index[i] || [0, 0, 0];
+        const at = tpAt[i];
         const item = lazy({
           iso: names[i],
-          tp: row[0] >= 0 ? String(tps[row[0]] || "") : "",
-          _first: row[1] || 0,
-          _count: row[2] || 0
+          tp: at >= 0 ? String(tps[at] || "") : "",
+          _idx: i,
+          _shard: shardOf(i)
         });
         if (this.tpMap[item.iso]) item.tp = String(this.tpMap[item.iso]).trim();
         this.isos.push(item);
@@ -236,17 +251,20 @@
       /* welds he added by hand, for an ISO the sheet does not have */
       for (const w of extraWelds()) {
         if (!w.iso || this.byIso.has(w.iso)) continue;
-        const item = lazy({ iso: w.iso, tp: String(w.tp || ""), _first: 0, _count: 0 });
+        const item = lazy({ iso: w.iso, tp: String(w.tp || ""), _idx: -1, _shard: "" });
         this.isos.push(item);
         this.byIso.set(item.iso, item);
       }
 
       this.isos.sort((a, b) => a.iso.localeCompare(b.iso));
 
-      /* spool number to the ISOs that carry it */
-      for (const item of this.isos) {
-        for (let k = item._first; k < item._first + item._count; k++) {
-          const spool = String(((rows[k] || [])[1]) || "").trim().toUpperCase();
+      /* spool number to the ISOs that carry it: the index already says which
+         spools each ISO has, so no weld rows are needed for this */
+      for (let i = 0; i < names.length; i++) {
+        const item = this.byIso.get(names[i]);
+        if (!item) continue;
+        for (const id of (spools[i] || [])) {
+          const spool = String(spoolNames[id] || "").trim().toUpperCase();
           if (!spool) continue;
           let list = this.spoolIndex.get(spool);
           if (!list) { list = []; this.spoolIndex.set(spool, list); }
@@ -255,31 +273,80 @@
       }
     },
 
-    /* One ISO's welds, cut from its slice of the shipped rows. */
+    /* Has this ISO's shard arrived? Everything that reads an ISO's welds
+       waits on this instead of showing an empty list. */
+    isLoaded(iso) {
+      const item = this.iso(iso);
+      if (!item) return false;
+      if (this.mode !== "builtin" || !item._shard) return true;
+      return !!this.shards[item._shard];
+    },
+
+    /* Fetch the shard that carries this ISO, once. The promise resolves with
+       the ISO's item, welds and spools filled in. */
+    ensure(iso) {
+      const item = this.iso(iso);
+      if (!item || this.mode !== "builtin" || !item._shard) return Promise.resolve(item);
+      if (this.shards[item._shard]) return Promise.resolve(item);
+      const id = item._shard;
+      let p = this.shardLoads[id];
+      if (!p) {
+        p = loadShard(id).then((shard) => { this.addShard(id, shard); return true; });
+        this.shardLoads[id] = p;
+      }
+      return p.then(() => this.iso(iso) || null);
+    },
+
+    addShard(id, shard) {
+      const off = [];
+      let at = 0;
+      for (const n of (shard.n || [])) { off.push(at); at += n; }
+      shard.off = off;
+      this.shards[id] = shard;
+    },
+
+    /* One ISO's welds, cut from its slice of the shard that carries it. */
     weldsOf(item) {
-      const rows = (this.builtin && this.builtin.welds) || [];
       const out = [];
-      for (let k = item._first; k < item._first + item._count; k++) {
-        const r = rows[k];
-        if (!r) continue;
-        out.push({
-          iso: item.iso,
-          weld: String(r[0] == null ? "" : r[0]),
-          spool: String(r[1] == null ? "" : r[1]),
-          join: "",
-          size: String(r[3] == null ? "" : r[3]),
-          type: r[2] ? "field" : "shop",
-          tp: item.tp
-        });
+      const shard = item._shard ? this.shards[item._shard] : null;
+      if (shard) {
+        const names = (this.builtin && this.builtin.spool) || [];
+        const k = item._idx - shard.b;
+        const from = (shard.off && shard.off[k]) || 0;
+        const count = (shard.n && shard.n[k]) || 0;
+        for (let j = from; j < from + count; j++) {
+          const r = shard.w[j];
+          if (!r) continue;
+          out.push({
+            iso: item.iso,
+            weld: String(r[0] == null ? "" : r[0]),
+            spool: r[1] >= 0 ? String(names[r[1]] || "") : "",
+            join: "",
+            size: String(r[3] == null ? "" : r[3]),
+            type: r[2] ? "field" : "shop",
+            tp: item.tp
+          });
+        }
       }
       for (const w of extraWelds()) if (String(w.iso) === String(item.iso)) out.push(w);
       out.sort((a, b) => String(a.weld).localeCompare(String(b.weld), "en", { numeric: true }));
       return out;
     },
 
+    /* The spools the ISO carries, from the index; a weld he added by hand can
+       bring one the dump does not have. */
     spoolsFor(item) {
+      const B = this.builtin || {};
       const out = [];
-      for (const w of item.welds) {
+      const ids = (item._idx >= 0 && B.sps && B.sps[item._idx]) || [];
+      const names = B.spool || [];
+      for (const id of ids) {
+        const spool = String(names[id] || "").trim();
+        if (!spool) continue;
+        out.push({ iso: item.iso, spool: spool, size: "" });
+      }
+      for (const w of extraWelds()) {
+        if (String(w.iso) !== String(item.iso)) continue;
         const spool = String(w.spool || "").trim();
         if (!spool) continue;
         if (out.some((x) => x.spool === spool)) continue;
@@ -723,6 +790,16 @@
     const box = $("weldResults");
     const q = String(fragment || "").trim();
     if (!q || !state.iso) { box.hidden = true; box.innerHTML = ""; syncChipState(); syncKbMode(); return; }
+    /* the ISO's welds may still be downloading: keep the box quiet rather than
+       say there is no such weld, and draw the list once they arrive */
+    if (!Data.isLoaded(state.iso)) {
+      box.hidden = true;
+      box.innerHTML = "";
+      syncChipState();
+      syncKbMode();
+      loadIsoWelds(state.iso);
+      return;
+    }
     const found = searchWelds(state.iso, q);
     box.hidden = false;
     syncChipState();
@@ -952,7 +1029,7 @@
     const base = weldBase(String(number || "").trim());
     if (!state.iso) { toast("اختار الأيزو الأول"); return; }
     if (!/^\d+$/.test(base)) { toast("اكتب رقم اللحام"); return; }
-    const isoItem = Data.iso(state.iso);
+    const isoItem = Data.isLoaded(state.iso) ? Data.iso(state.iso) : null;
     const found = isoItem && isoItem.welds.find((x) => weldBase(x.weld) === base);
     if (found) { resolveWeld(found); return; }
     addExtraWeld({ iso: state.iso, weld: base, type: "field", spool: "", join: "", size: "", tp: (Data.iso(state.iso) || {}).tp || "" });
@@ -978,6 +1055,20 @@
     $("weldResults").hidden = true;
     $("weldResults").innerHTML = "";
     renderFields();
+    loadIsoWelds(state.iso);
+  }
+
+  /* The ISO's welds are their own small file: it is fetched the first time he
+     opens that ISO, and the list under the weld box fills in when it lands. */
+  function loadIsoWelds(iso) {
+    if (!iso) return;
+    Data.ensure(iso).then((item) => {
+      if (!item || state.iso !== iso) return;
+      const typed = $("weldInput").value.trim();
+      if (typed && !state.weld) renderWeldResults(typed);
+    }).catch(() => {
+      toast("بيانات الأيزو مش راضية تتحمل");
+    });
   }
 
   function clearIso() {

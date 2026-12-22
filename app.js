@@ -1,4 +1,4 @@
-/* Fit-Up — weld production log
+/* Progress — weld production log
    Single-page app. No build step, no dependencies, works offline.
 
    Entry starts from the weld number: the fitter types a weld number and the
@@ -12,47 +12,39 @@
      DATA
      ===================================================================== */
 
-  /* Demo rows, only so the flow can be clicked through before real files
-     are loaded. Invented — never project data. Replaced by whatever the
-     fitter drops on the Files screen. */
-  const DEMO = {
-    welds: [
-      { iso: "1B03A02-FLO-1B03618711-0001", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711-0001", weld: "002", type: "shop", spool: "SP002", join: "SP003", size: "2", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711-0001", weld: "003", type: "shop", spool: "SP003", join: "SP004", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711-0001", weld: "004", type: "field", spool: "SP004", join: "SP005", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618711-0001", weld: "005", type: "shop", spool: "SP005", join: "SP001", size: "0.75", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716-0002", weld: "002", type: "field", spool: "SP002", join: "SP003", size: "1", tp: "03198" },
-      { iso: "1B03A02-FLO-1B03618716-0002", weld: "003", type: "shop", spool: "SP003", join: "SP001", size: "0.75", tp: "03198" },
-      { iso: "1B03A07-INA-1B03051320-0002", weld: "001", type: "shop", spool: "SP001", join: "SP002", size: "2", tp: "03193" },
-      { iso: "1B03A07-INA-1B03051320-0002", weld: "002", type: "shop", spool: "SP002", join: "SP001", size: "2", tp: "03193" }
-    ]
-  };
-
   const Data = {
     rows: null,
-    mode: "sample",
+    mode: "empty",
     isos: [],
     byIso: new Map(),
     tpMap: {},
+    builtin: null,
     welds: [],
+    spoolIndex: new Map(),
 
     load() {
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
       try { this.tpMap = JSON.parse(localStorage.getItem("fitup.tp") || "{}") || {}; } catch (e) { this.tpMap = {}; }
-      if (stored && stored.welds && stored.welds.length) {
+      const builtin = (typeof window !== "undefined" && window.PROGRESS_DATA) || null;
+      if (builtin && builtin.isos && builtin.isos.length) {
+        this.builtin = builtin;
+        this.rows = null;
+        this.mode = "builtin";
+      } else if (stored && stored.welds && stored.welds.length) {
+        this.builtin = null;
         this.rows = stored;
         this.mode = "files";
       } else {
-        this.rows = DEMO;
-        this.mode = "sample";
+        this.builtin = null;
+        this.rows = { welds: [] };
+        this.mode = "empty";
       }
       this.build();
     },
 
     build() {
+      if (this.mode === "builtin") return this.buildBuiltin();
       const map = new Map();
       const get = (iso) => {
         const key = String(iso || "").trim();
@@ -90,6 +82,17 @@
 
       this.byIso = new Map(this.isos.map((x) => [x.iso, x]));
 
+      this.spoolIndex = new Map();
+      for (const item of this.isos) {
+        for (const sp of item.spools) {
+          const key = String(sp.spool || "").trim().toUpperCase();
+          if (!key) continue;
+          let list = this.spoolIndex.get(key);
+          if (!list) { list = []; this.spoolIndex.set(key, list); }
+          list.push(item);
+        }
+      }
+
       /* Flat weld list, the entry screen's only index. */
       const flat = [];
       for (const item of this.isos) {
@@ -103,13 +106,30 @@
       const tp = String(tpFilter || "").trim();
       if (!q && !tp) return [];
       const out = [];
+      const seen = new Set();
+      const add = (item, at) => {
+        if (seen.has(item.iso)) return;
+        seen.add(item.iso);
+        out.push({ item, at, len: q.length });
+      };
       for (const item of this.isos) {
-        if (tp && !String(item.tp || "").replace(/^0+(?=\d)/, "").startsWith(tp)) continue;
+        if (!this.tpMatches(item, tp)) continue;
         const iso = item.iso.toUpperCase();
         const at = q ? iso.indexOf(q) : 0;
         if (q && at === -1) continue;
-        out.push({ item, at, len: q.length });
+        add(item, at);
         if (out.length >= 40) break;
+      }
+      /* the ISO box answers a spool number too: the ISOs that carry it */
+      if (q && this.spoolIndex) {
+        for (const [spool, list] of this.spoolIndex) {
+          if (out.length >= 40) break;
+          if (spool.indexOf(q) === -1) continue;
+          for (const item of list) {
+            if (!this.tpMatches(item, tp)) continue;
+            add(item, 0);
+          }
+        }
       }
       out.sort((a, b) => a.at - b.at || a.item.iso.length - b.item.iso.length);
       return out.slice(0, 8).map((r) => r.item);
@@ -151,12 +171,127 @@
 
     iso(iso) { return this.byIso.get(String(iso || "").trim()) || null; },
 
+    /* The app ships its own copy of the B03 weld data (data/welds.b03.js).
+       Rows arrive grouped per ISO and already in weld order, so nothing is
+       rebuilt at start: an ISO's weld list and spool list are made the first
+       time that ISO is opened. */
+    buildBuiltin() {
+      const B = this.builtin;
+      const tps = B.tps || [];
+      const names = B.isos || [];
+      const index = B.iso || [];
+      const rows = B.welds || [];
+      const self = this;
+
+      const lazy = (item) => {
+        Object.defineProperty(item, "welds", {
+          configurable: true,
+          enumerable: true,
+          get() { return this._w || (this._w = self.weldsOf(this)); }
+        });
+        Object.defineProperty(item, "spools", {
+          configurable: true,
+          enumerable: true,
+          get() { return this._s || (this._s = self.spoolsFor(this)); }
+        });
+        return item;
+      };
+
+      this.isos = [];
+      this.byIso = new Map();
+      this.welds = [];
+      this.spoolIndex = new Map();
+
+      for (let i = 0; i < names.length; i++) {
+        const row = index[i] || [0, 0, 0];
+        const item = lazy({
+          iso: names[i],
+          tp: row[0] >= 0 ? String(tps[row[0]] || "") : "",
+          _first: row[1] || 0,
+          _count: row[2] || 0
+        });
+        if (this.tpMap[item.iso]) item.tp = String(this.tpMap[item.iso]).trim();
+        this.isos.push(item);
+        this.byIso.set(item.iso, item);
+      }
+
+      /* welds he added by hand, for an ISO the sheet does not have */
+      for (const w of extraWelds()) {
+        if (!w.iso || this.byIso.has(w.iso)) continue;
+        const item = lazy({ iso: w.iso, tp: String(w.tp || ""), _first: 0, _count: 0 });
+        this.isos.push(item);
+        this.byIso.set(item.iso, item);
+      }
+
+      this.isos.sort((a, b) => a.iso.localeCompare(b.iso));
+
+      /* spool number to the ISOs that carry it */
+      for (const item of this.isos) {
+        for (let k = item._first; k < item._first + item._count; k++) {
+          const spool = String(((rows[k] || [])[1]) || "").trim().toUpperCase();
+          if (!spool) continue;
+          let list = this.spoolIndex.get(spool);
+          if (!list) { list = []; this.spoolIndex.set(spool, list); }
+          if (list[list.length - 1] !== item) list.push(item);
+        }
+      }
+    },
+
+    /* One ISO's welds, cut from its slice of the shipped rows. */
+    weldsOf(item) {
+      const rows = (this.builtin && this.builtin.welds) || [];
+      const out = [];
+      for (let k = item._first; k < item._first + item._count; k++) {
+        const r = rows[k];
+        if (!r) continue;
+        out.push({
+          iso: item.iso,
+          weld: String(r[0] == null ? "" : r[0]),
+          spool: String(r[1] == null ? "" : r[1]),
+          join: "",
+          size: String(r[3] == null ? "" : r[3]),
+          type: r[2] ? "field" : "shop",
+          tp: item.tp
+        });
+      }
+      for (const w of extraWelds()) if (String(w.iso) === String(item.iso)) out.push(w);
+      out.sort((a, b) => String(a.weld).localeCompare(String(b.weld), "en", { numeric: true }));
+      return out;
+    },
+
+    spoolsFor(item) {
+      const out = [];
+      for (const w of item.welds) {
+        const spool = String(w.spool || "").trim();
+        if (!spool) continue;
+        if (out.some((x) => x.spool === spool)) continue;
+        out.push({ iso: item.iso, spool: spool, size: String(w.size || "") });
+      }
+      out.sort((a, b) => a.spool.localeCompare(b.spool, "en", { numeric: true }));
+      return out;
+    },
+
+    /* The number at the end of a test pack name, so 2894 finds -PTJ-02894-A. */
+    tpKey(v) {
+      const str = String(v || "").trim();
+      const m = str.match(/(\d+)(?=\D*$)/);
+      return (m ? m[1] : str).replace(/^0+(?=\d)/, "");
+    },
+
+    tpMatches(item, tp) {
+      const want = String(tp || "").trim();
+      if (!want) return true;
+      if (want.indexOf("-") !== -1) return String(item.tp || "").trim().startsWith(want);
+      return this.tpKey(item.tp).startsWith(this.tpKey(want));
+    },
+
     /* One entry per test pack: its label plus the ISOs that carry it. */
     tps() {
       const map = new Map();
       for (const item of this.isos) {
-        const tp = String(item.tp || "").trim().replace(/^0+(?=\d)/, "");
-        if (!tp) continue;
+        const raw = String(item.tp || "").trim();
+        if (!raw) continue;
+        const tp = raw.indexOf("-") !== -1 ? raw : raw.replace(/^0+(?=\d)/, "");
         let g = map.get(tp);
         if (!g) { g = { tp: tp, label: tpLabel(item.tp, item.iso), isos: [] }; map.set(tp, g); }
         g.isos.push(item.iso);
@@ -200,13 +335,23 @@
     spool: ["spoolno", "spoolnumber", "spool", "spoolno.", "spool #"],
     join: ["spoolto", "jointo", "spooltono", "joinspool", "to spool", "spool2"],
     weld: ["weldno", "weldnumber", "weld", "weldno.", "weld #"],
-    type: ["weldtype", "type", "shopfield", "shop or field"],
+    type: ["shopfield", "shop or field", "weldtype", "type"],
     size: ["size", "diainch", "dia", "inch", "sizeinch", "diameter"],
     tp: ["testpackno", "testpacknumber", "testpack", "tp", "tpno", "test pack no"]
   };
 
   function normKey(s) {
     return String(s || "").toLowerCase().replace(/[\s._\-/\\()]+/g, "").trim();
+  }
+
+  /* "S"/"Shop" and "F"/"Field" mean the same thing; anything else is left
+     out rather than guessed. */
+  function typeOf(v) {
+    const s = String(v || "").trim().toLowerCase();
+    if (!s) return "";
+    if (s === "f" || s === "fw" || s.indexOf("field") === 0) return "field";
+    if (s === "s" || s === "shop" || s.indexOf("shop") === 0) return "shop";
+    return "";
   }
 
   function splitCsvLine(line) {
@@ -233,7 +378,13 @@
     const header = splitCsvLine(lines[0]).map(normKey);
     const idx = {};
     for (const field of Object.keys(COLMAP)) {
-      idx[field] = header.findIndex((h) => COLMAP[field].includes(h));
+      idx[field] = -1;
+      /* aliases are tried in their listed order, so Shop/Field wins over
+         Weld Type even when Weld Type comes first in the file */
+      for (const alias of COLMAP[field]) {
+        const at = header.indexOf(alias);
+        if (at !== -1) { idx[field] = at; break; }
+      }
     }
     const rows = [];
     for (let i = 1; i < lines.length; i++) {
@@ -242,6 +393,7 @@
       for (const field of Object.keys(idx)) {
         row[field] = idx[field] === -1 ? "" : String(cells[idx[field]] || "").trim();
       }
+      if (row.type) row.type = typeOf(row.type);
       if (row.iso) rows.push(row);
     }
     return { rows, header: lines[0] };
@@ -403,8 +555,8 @@
     const rawUp = raw.toUpperCase();
     const num = /^\d+$/.test(raw) ? String(parseInt(raw, 10)) : null;
     const scored = [];
-    for (const w of Data.welds) {
-      if (String(w.iso) !== String(iso)) continue;
+    const item = Data.iso(iso);
+    for (const w of (item ? item.welds : [])) {
       const n = weldBase(w.weld);
       if (!n) continue;
       const nUp = n.toUpperCase();
@@ -445,7 +597,9 @@
   }
 
   function tpDigitsOf(v) {
-    return ((String(v || "").match(/(\d+)\s*$/) || [])[1] || "").replace(/^0+(?=\d)/, "");
+    const s = String(v || "").trim();
+    const m = s.match(/(\d+)(?=\D*$)/);
+    return (m ? m[1] : "").replace(/^0+(?=\d)/, "");
   }
 
   function hideTpResults() {
@@ -780,15 +934,13 @@
     const base = weldBase(String(number || "").trim());
     if (!state.iso) { toast("اختار الأيزو الأول"); return; }
     if (!/^\d+$/.test(base)) { toast("اكتب رقم اللحام"); return; }
-    const found = Data.welds.find(
-      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
-    );
+    const isoItem = Data.iso(state.iso);
+    const found = isoItem && isoItem.welds.find((x) => weldBase(x.weld) === base);
     if (found) { resolveWeld(found); return; }
     addExtraWeld({ iso: state.iso, weld: base, type: "field", spool: "", join: "", size: "", tp: (Data.iso(state.iso) || {}).tp || "" });
     Data.load();
-    const made = Data.welds.find(
-      (x) => String(x.iso) === String(state.iso) && weldBase(x.weld) === base
-    );
+    const isoAfter = Data.iso(state.iso);
+    const made = isoAfter && isoAfter.welds.find((x) => weldBase(x.weld) === base);
     if (made) resolveWeld(made);
     else toast("مش عارف أضيف اللحام ده");
   }
@@ -926,6 +1078,8 @@
   function tpLabel(tp, iso) {
     const raw = String(tp || "").trim();
     if (!raw || raw === "\u2014") return "\u2014";
+    /* the sheet gives the whole test pack name; keep it whole */
+    if (raw.indexOf("-") !== -1) return raw;
     const parts = [areaOf(iso), serviceOf(iso), raw.replace(/^0+(?=\d)/, "")].filter(Boolean);
     return parts.join("-");
   }
@@ -973,7 +1127,7 @@
      data ride in it, so they never have to appear on the screen */
   function cardCode() {
     if (typeof qrcode !== "function") return null;
-    const bits = ["FIT-UP"];
+    const bits = ["PROGRESS"];
     const name = machineName();
     const sup = machineSup();
     if (name) bits.push(name);
@@ -1224,7 +1378,7 @@
   }
 
   /* تصدير is the image itself: one tap builds the table and saves it */
-  function cardName() { return "fit-up-" + todayKey() + ".png"; }
+  function cardName() { return "progress-" + todayKey() + ".png"; }
 
   function cardBlob() {
     return new Promise((resolve) => {
@@ -1475,9 +1629,8 @@
       if (e.target.closest("#manualBtn")) { addManualWeld(weldInput.value); return; }
       const btn = e.target.closest("[data-weld]");
       if (!btn || btn.disabled) return;
-      const weld = Data.welds.find(
-        (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(btn.dataset.weld)
-      );
+      const isoItem = Data.iso(state.iso);
+      const weld = isoItem && isoItem.welds.find((x) => String(x.weld) === String(btn.dataset.weld));
       if (weld) resolveWeld(weld);
     });
 
@@ -1557,9 +1710,8 @@
     $("sheetBody").addEventListener("click", (e) => {
       const wb = e.target.closest("[data-weld]");
       if (wb) {
-        const weld = Data.welds.find(
-          (x) => String(x.iso) === String(state.iso) && String(x.weld) === String(wb.dataset.weld)
-        );
+        const isoItem = Data.iso(state.iso);
+        const weld = isoItem && isoItem.welds.find((x) => String(x.weld) === String(wb.dataset.weld));
         if (weld) { resolveWeld(weld); closeSheet(); }
       }
     });

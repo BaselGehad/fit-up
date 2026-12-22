@@ -28,7 +28,7 @@ The welder's ID is entered once and kept on the device. Today's list is kept per
 
 ## Data
 
-The B03 weld dump ships with the app as `welds.b03.js`: 169,026 welds on 7,158 ISOs and 1,942 test packs, loaded with the page. Nothing is uploaded and nothing is typed in twice. Search reads it directly: the test pack box, the ISO box (which also takes a spool number) and the weld list of the open ISO all come from that file.
+The B03 weld dump ships with the app as `welds.b03.part1..6.js`: 169,026 welds on 7,158 ISOs and 1,942 test packs, loaded with the page. It is split into six files so each one stays small. Nothing is uploaded and nothing is typed in twice. Search reads it directly: the test pack box, the ISO box (which also takes a spool number) and the weld list of the open ISO all come from that file.
 
 The file is generated from the sheet, never edited by hand:
 
@@ -38,7 +38,7 @@ python3 build-welds-data.py "Weld Dump 1B03 - 06.12.2026 (one row per weld).xlsx
 
 Rows are grouped per ISO and already in weld order, so the app builds an ISO's welds and spools the first time that ISO is opened. Each row carries: ISO, test pack, weld number, spool, shop or field (`S`/`F` in the sheet), diameter in inches. The sheet has no join column, so the second spool is the fitter's pick.
 
-When the dump is re-exported, run the script again and commit the new `welds.b03.js`.
+When the dump is re-exported, run the script again and commit the new part files (the script prints the script tags to keep in `index.html`).
 
 ## Files
 
@@ -46,8 +46,8 @@ When the dump is re-exported, run the script again and commit the new `welds.b03
 index.html           markup and screens
 styles.css           theme (cream + green), mobile-first
 app.js               data layer, flow, export
-welds.b03.js         the B03 weld data (generated)
-build-welds-data.py  sheet to welds.b03.js
+welds.b03.part*.js   the B03 weld data (generated, 6 files)
+build-welds-data.py  sheet to the part files
 qrcode.js            the code in the corner of the exported card
 fonts/               Cairo (bundled, so the app works offline)
 ```

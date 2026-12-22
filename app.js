@@ -12,6 +12,24 @@
      DATA
      ===================================================================== */
 
+  /* The shipped weld data arrives in a few files, each one slice of the
+     same ISO list. They are joined here once, keeping the order. */
+  function mergeParts() {
+    if (typeof window === "undefined") return null;
+    const parts = window.PROGRESS_DATA_PARTS;
+    if (parts && parts.length) {
+      const out = { meta: (parts[0] && parts[0].meta) || {}, tps: (parts[0] && parts[0].tps) || [], isos: [], iso: [], welds: [] };
+      for (const p of parts) {
+        const at = out.welds.length;
+        for (const iso of (p.isos || [])) out.isos.push(iso);
+        for (const row of (p.iso || [])) out.iso.push([row[0], (row[1] || 0) + at, row[2] || 0]);
+        for (const w of (p.welds || [])) out.welds.push(w);
+      }
+      return out;
+    }
+    return window.PROGRESS_DATA || null;
+  }
+
   const Data = {
     rows: null,
     mode: "empty",
@@ -26,7 +44,7 @@
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem("fitup.data") || "null"); } catch (e) { stored = null; }
       try { this.tpMap = JSON.parse(localStorage.getItem("fitup.tp") || "{}") || {}; } catch (e) { this.tpMap = {}; }
-      const builtin = (typeof window !== "undefined" && window.PROGRESS_DATA) || null;
+      const builtin = mergeParts();
       if (builtin && builtin.isos && builtin.isos.length) {
         this.builtin = builtin;
         this.rows = null;
